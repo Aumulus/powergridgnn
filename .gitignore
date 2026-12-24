@@ -1,0 +1,23 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+
+# Virtual environments
+.venv/
+venv/
+ENV/
+
+# Large generated artifacts (override per file if needed)
+conformal-lgat/data/*.pt
+conformal-lgat/data/*.npz
+conformal-lgat/data/*.parquet
+conformal-lgat/models/*.pt
+conformal-lgat/models/*.ckpt
+
+# OS / Editor
+.DS_Store
+Thumbs.db

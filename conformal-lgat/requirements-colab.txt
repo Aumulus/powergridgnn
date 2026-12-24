@@ -1,0 +1,7 @@
+# Additional packages installed on top of Colab's preinstalled scientific/PyTorch stack.
+# (Colab already provides numpy, scipy, pandas, matplotlib, networkx, torch.)
+pandapower>=3.0
+numba
+tqdm
+# Uncomment when ready for GNN training on Colab GPUs:
+# torch-geometric
