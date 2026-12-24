@@ -48,6 +48,20 @@
     "bus_q_saturated"
   ],
   "grids": {
+    "case_ieee30": {
+      "scenarios": 400,
+      "eval_switches": 11938,
+      "no_collapse_rate": 0.6809,
+      "mitigated_rate": 0.0585,
+      "ac_safe_rate": 0.0006
+    },
+    "case39": {
+      "scenarios": 400,
+      "eval_switches": 11739,
+      "no_collapse_rate": 0.1687,
+      "mitigated_rate": 0.0582,
+      "ac_safe_rate": 0.0048
+    },
     "case89pegase": {
       "scenarios": 40,
       "eval_switches": 1200,
@@ -68,21 +82,7 @@
       "no_collapse_rate": 0.5142,
       "mitigated_rate": 0.0008,
       "ac_safe_rate": 0.0008
-    },
-    "case_ieee30": {
-      "scenarios": 120,
-      "eval_switches": 3582,
-      "no_collapse_rate": 0.6912,
-      "mitigated_rate": 0.0595,
-      "ac_safe_rate": 0.0
-    },
-    "case39": {
-      "scenarios": 120,
-      "eval_switches": 3527,
-      "no_collapse_rate": 0.1741,
-      "mitigated_rate": 0.0629,
-      "ac_safe_rate": 0.0051
     }
   },
-  "elapsed_sec": 1494.2
+  "elapsed_sec": 5438.1
 }
