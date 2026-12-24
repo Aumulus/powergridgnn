@@ -1,0 +1,88 @@
+{
+  "smoke": false,
+  "node_features": [
+    "loading_norm",
+    "p_ratio",
+    "headroom",
+    "q_ratio",
+    "qp_ratio",
+    "i_ratio",
+    "v_min_end",
+    "v_max_end",
+    "v_drop",
+    "va_diff_rad",
+    "v_margin",
+    "end_q_reserve",
+    "end_q_saturated",
+    "step0_ac_converged",
+    "r_pu",
+    "x_pu",
+    "r_over_x",
+    "b_pu",
+    "is_transformer",
+    "is_switchable",
+    "deg_norm",
+    "causes_step0_islanding",
+    "hop_to_fault_norm",
+    "hop_to_bottleneck_norm",
+    "lodf_to_bottleneck"
+  ],
+  "ac_only_feature_indices": [
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9,
+    10,
+    11,
+    12,
+    13
+  ],
+  "edge_features": [
+    "bus_vm_dev",
+    "bus_v_low_margin",
+    "bus_v_high_margin",
+    "bus_q_reserve",
+    "bus_q_saturated"
+  ],
+  "grids": {
+    "case89pegase": {
+      "scenarios": 40,
+      "eval_switches": 1200,
+      "no_collapse_rate": 0.7367,
+      "mitigated_rate": 0.0242,
+      "ac_safe_rate": 0.0242
+    },
+    "case118": {
+      "scenarios": 40,
+      "eval_switches": 1200,
+      "no_collapse_rate": 0.8033,
+      "mitigated_rate": 0.0725,
+      "ac_safe_rate": 0.0008
+    },
+    "case_illinois200": {
+      "scenarios": 40,
+      "eval_switches": 1200,
+      "no_collapse_rate": 0.5142,
+      "mitigated_rate": 0.0008,
+      "ac_safe_rate": 0.0008
+    },
+    "case_ieee30": {
+      "scenarios": 120,
+      "eval_switches": 3582,
+      "no_collapse_rate": 0.6912,
+      "mitigated_rate": 0.0595,
+      "ac_safe_rate": 0.0
+    },
+    "case39": {
+      "scenarios": 120,
+      "eval_switches": 3527,
+      "no_collapse_rate": 0.1741,
+      "mitigated_rate": 0.0629,
+      "ac_safe_rate": 0.0051
+    }
+  },
+  "elapsed_sec": 1494.2
+}

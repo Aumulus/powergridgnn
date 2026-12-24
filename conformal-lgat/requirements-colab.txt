@@ -4,4 +4,4 @@ pandapower>=3.0
 numba
 tqdm
 # Uncomment when ready for GNN training on Colab GPUs:
-# torch-geometric
+torch-geometric

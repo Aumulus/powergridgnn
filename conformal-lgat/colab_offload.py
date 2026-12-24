@@ -40,8 +40,8 @@ SKIP_DIRS = {
     ".pytest_cache",
     ".mypy_cache",
     ".ipynb_checkpoints",
-    "data",
-    "models",
+    "processed",
+    "logs",
 }
 SYNC_SUFFIXES = {".py", ".txt", ".json", ".yaml", ".yml", ".toml", ".cfg", ".ini"}
 
