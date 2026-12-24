@@ -48,6 +48,13 @@
     "bus_q_saturated"
   ],
   "grids": {
+    "case_illinois200_n1": {
+      "scenarios": 40,
+      "eval_switches": 1200,
+      "no_collapse_rate": 0.7617,
+      "mitigated_rate": 0.0008,
+      "ac_safe_rate": 0.0008
+    },
     "case_ieee30": {
       "scenarios": 400,
       "eval_switches": 11938,
@@ -84,5 +91,5 @@
       "ac_safe_rate": 0.0008
     }
   },
-  "elapsed_sec": 5438.1
+  "elapsed_sec": 378.6
 }

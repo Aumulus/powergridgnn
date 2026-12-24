@@ -172,7 +172,10 @@ def main() -> None:
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
     cal_raw = torch.load(data_dir / "cal.pt", weights_only=False)
-    test_grids = ["case89pegase", "case118", "case_illinois200"]
+    test_grids = [
+        g for g in ["case89pegase", "case118", "case_illinois200", "case_illinois200_n1"]
+        if (data_dir / f"test_{g}.pt").exists()
+    ]
     test_data = {g: torch.load(data_dir / f"test_{g}.pt", weights_only=False) for g in test_grids}
 
     summary: dict[str, dict] = {"baselines": {}, "models": {}}
@@ -202,33 +205,60 @@ def main() -> None:
 
     print("\n=== Neural Models & Conformal Risk-Coverage Sweep ===", flush=True)
     for tag, mname, norm, dc_only in specs:
-        ckpt_path = ckpt_dir / f"{tag}.pt"
-        if not ckpt_path.exists():
+        seed_ckpts = [
+            p for p in [ckpt_dir / f"{tag}.pt", ckpt_dir / f"{tag}_s43.pt", ckpt_dir / f"{tag}_s44.pt"]
+            if p.exists()
+        ]
+        if not seed_ckpts:
             continue
-        model = build_model(mname, norm_type=norm).to(device)
-        model.load_state_dict(torch.load(ckpt_path, map_location=device, weights_only=True))
 
-        cal_p_nc, cal_p_m = predict_graphs(model, cal_raw, device, dc_only=dc_only)
-        p_nc_flat = np.concatenate([p[g["eval_mask"].numpy()] for p, g in zip(cal_p_nc, cal_raw)])
-        y_nc_flat = np.concatenate([g["y_no_collapse"].numpy()[g["eval_mask"].numpy()] for g in cal_raw])
-        p_m_flat = np.concatenate([p[g["eval_mask"].numpy()] for p, g in zip(cal_p_m, cal_raw)])
-        y_m_flat = np.concatenate([g["y_mitigated"].numpy()[g["eval_mask"].numpy()] for g in cal_raw])
+        seed_runs = []
+        for ckpt_path in seed_ckpts:
+            model = build_model(mname, norm_type=norm).to(device)
+            model.load_state_dict(torch.load(ckpt_path, map_location=device, weights_only=True))
 
-        model_entry: dict[str, dict] = {"alpha_sweep": {}}
-        for alpha in alphas:
-            q_safe = calibrate_safety_threshold(p_nc_flat, y_nc_flat, alpha=alpha)
-            q_cov = calibrate_coverage_threshold(p_m_flat, y_m_flat, alpha=alpha)
-            grid_res = {}
+            cal_p_nc, cal_p_m = predict_graphs(model, cal_raw, device, dc_only=dc_only)
+            p_nc_flat = np.concatenate([p[g["eval_mask"].numpy()] for p, g in zip(cal_p_nc, cal_raw)])
+            y_nc_flat = np.concatenate([g["y_no_collapse"].numpy()[g["eval_mask"].numpy()] for g in cal_raw])
+            p_m_flat = np.concatenate([p[g["eval_mask"].numpy()] for p, g in zip(cal_p_m, cal_raw)])
+            y_m_flat = np.concatenate([g["y_mitigated"].numpy()[g["eval_mask"].numpy()] for g in cal_raw])
+
+            sweep = {}
+            for alpha in alphas:
+                q_safe = calibrate_safety_threshold(p_nc_flat, y_nc_flat, alpha=alpha)
+                q_cov = calibrate_coverage_threshold(p_m_flat, y_m_flat, alpha=alpha)
+                grid_res = {}
+                for g in test_grids:
+                    t0 = time.perf_counter()
+                    p_nc, p_m = predict_graphs(model, test_data[g], device, dc_only=dc_only)
+                    lat_ms = ((time.perf_counter() - t0) * 1000.0) / max(len(test_data[g]), 1)
+                    ev = evaluate_conformal_filter(test_data[g], p_nc, p_m, q_safe=q_safe, top_k=3)
+                    ev["latency_ms"] = round(lat_ms, 2)
+                    ev["q_safe"] = round(q_safe, 4)
+                    ev["q_cov"] = round(q_cov, 4)
+                    grid_res[g] = ev
+                sweep[str(alpha)] = grid_res
+            seed_runs.append(sweep)
+
+        # Primary alpha_sweep = mean across seeds (preserving exact schema)
+        agg_sweep: dict[str, dict] = {}
+        for a in [str(x) for x in alphas]:
+            agg_sweep[a] = {}
             for g in test_grids:
-                t0 = time.perf_counter()
-                p_nc, p_m = predict_graphs(model, test_data[g], device, dc_only=dc_only)
-                lat_ms = ((time.perf_counter() - t0) * 1000.0) / max(len(test_data[g]), 1)
-                ev = evaluate_conformal_filter(test_data[g], p_nc, p_m, q_safe=q_safe, top_k=3)
-                ev["latency_ms"] = round(lat_ms, 2)
-                ev["q_safe"] = round(q_safe, 4)
-                ev["q_cov"] = round(q_cov, 4)
-                grid_res[g] = ev
-            model_entry["alpha_sweep"][str(alpha)] = grid_res
+                keys = seed_runs[0][a][g].keys()
+                agg_sweep[a][g] = {
+                    k: round(float(np.mean([sr[a][g][k] for sr in seed_runs])), 4)
+                    for k in keys
+                }
+
+        multi_seed = {"n_seeds": len(seed_runs)}
+        for g in test_grids:
+            multi_seed[g] = {}
+            for k in ["raw_top1_coll_pct", "raw_topk_mitig_pct", "conf_top1_coll_pct", "conf_topk_mitig_pct", "conf_abstain_pct", "latency_ms"]:
+                vals = [sr["0.1"][g][k] for sr in seed_runs]
+                multi_seed[g][k] = {"mean": round(float(np.mean(vals)), 2), "std": round(float(np.std(vals)), 2)}
+
+        model_entry = {"alpha_sweep": agg_sweep, "multi_seed": multi_seed}
 
         summary["models"][tag] = model_entry
         print(f"\n[{tag}] (alpha=0.10, q_safe={model_entry['alpha_sweep']['0.1']['case118']['q_safe']:.4f})", flush=True)

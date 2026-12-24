@@ -1,0 +1,49 @@
+{
+  "q_safe": 0.44042399525642395,
+  "results": {
+    "case89pegase": {
+      "n_graphs": 40,
+      "raw_top1_coll_pct": 25.0,
+      "raw_topk_mitig_pct": 15.0,
+      "raw_topk_safe_pct": 15.0,
+      "conf_top1_coll_pct": 25.0,
+      "conf_topk_mitig_pct": 15.0,
+      "conf_topk_safe_pct": 15.0,
+      "conf_abstain_pct": 0.0,
+      "avg_shortlist_size": 10.075
+    },
+    "case118": {
+      "n_graphs": 40,
+      "raw_top1_coll_pct": 15.0,
+      "raw_topk_mitig_pct": 25.0,
+      "raw_topk_safe_pct": 0.0,
+      "conf_top1_coll_pct": 15.0,
+      "conf_topk_mitig_pct": 25.0,
+      "conf_topk_safe_pct": 0.0,
+      "conf_abstain_pct": 0.0,
+      "avg_shortlist_size": 16.15
+    },
+    "case_illinois200": {
+      "n_graphs": 40,
+      "raw_top1_coll_pct": 60.0,
+      "raw_topk_mitig_pct": 0.0,
+      "raw_topk_safe_pct": 0.0,
+      "conf_top1_coll_pct": 60.0,
+      "conf_topk_mitig_pct": 0.0,
+      "conf_topk_safe_pct": 0.0,
+      "conf_abstain_pct": 17.5,
+      "avg_shortlist_size": 9.175
+    },
+    "case_illinois200_n1": {
+      "n_graphs": 40,
+      "raw_top1_coll_pct": 25.0,
+      "raw_topk_mitig_pct": 0.0,
+      "raw_topk_safe_pct": 0.0,
+      "conf_top1_coll_pct": 25.0,
+      "conf_topk_mitig_pct": 0.0,
+      "conf_topk_safe_pct": 0.0,
+      "conf_abstain_pct": 7.5,
+      "avg_shortlist_size": 11.525
+    }
+  }
+}

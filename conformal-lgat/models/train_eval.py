@@ -100,8 +100,15 @@ def main() -> None:
     parser.add_argument("--lr", type=float, default=1e-3)
     parser.add_argument("--alpha", type=float, default=0.10)
     parser.add_argument("--top-k", type=int, default=3)
+    parser.add_argument("--seed", type=int, default=42)
+    parser.add_argument("--tag-suffix", type=str, default="")
     parser.add_argument("--data-dir", type=str, default=str(PROJECT_DIR / "data" / "processed"))
     args = parser.parse_args()
+
+    torch.manual_seed(args.seed)
+    np.random.seed(args.seed)
+    if torch.cuda.is_available():
+        torch.cuda.manual_seed_all(args.seed)
 
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
     data_dir = Path(args.data_dir)
@@ -119,7 +126,7 @@ def main() -> None:
     best_val = float("inf")
     ckpt_dir = PROJECT_DIR / "models" / "checkpoints"
     ckpt_dir.mkdir(parents=True, exist_ok=True)
-    tag = f"{args.model}_{args.norm}{'_dconly' if args.dc_only else ''}"
+    tag = f"{args.model}_{args.norm}{'_dconly' if args.dc_only else ''}{args.tag_suffix}"
     ckpt_path = ckpt_dir / f"{tag}.pt"
 
     for epoch in range(1, args.epochs + 1):
@@ -161,7 +168,7 @@ def main() -> None:
 
     # Zero-shot evaluation on unseen test grids
     results = {}
-    for test_grid in ["case89pegase", "case118", "case_illinois200"]:
+    for test_grid in ["case89pegase", "case118", "case_illinois200", "case_illinois200_n1"]:
         test_path = data_dir / f"test_{test_grid}.pt"
         if not test_path.exists():
             continue

@@ -23,11 +23,12 @@ SUMMARY_PATH = PROJECT_DIR / "models" / "checkpoints" / "benchmark_summary.json"
 FIG_DIR = Path(__file__).resolve().parent / "figures"
 TABLE_PATH = Path(__file__).resolve().parent / "benchmark_tables.md"
 
-GRIDS = ["case89pegase", "case118", "case_illinois200"]
+GRIDS = ["case89pegase", "case118", "case_illinois200", "case_illinois200_n1"]
 GRID_TITLES = {
     "case89pegase": "case89pegase (N-2)",
     "case118": "case118 (N-1)",
     "case_illinois200": "case_illinois200 (N-2)",
+    "case_illinois200_n1": "case_illinois200 (N-1)",
 }
 MODEL_LABELS = {
     "lgat_layer": "LGAT (LayerNorm)",
@@ -50,7 +51,7 @@ def plot_risk_coverage(data: dict) -> None:
     alpha_vals = [float(a) for a in alphas]
     models = ["lgat_layer", "lgat_graph", "gcn_layer", "mlp_layer"]
 
-    fig, axes = plt.subplots(2, 3, figsize=(13.5, 7.2), sharex=True)
+    fig, axes = plt.subplots(2, len(GRIDS), figsize=(4.3 * len(GRIDS), 7.2), sharex=True)
     for col, g in enumerate(GRIDS):
         ax_c = axes[0, col]
         ax_a = axes[1, col]
@@ -135,7 +136,7 @@ def plot_ac_vs_dc(data: dict) -> None:
         ax.bar(x - w / 2, ac_vals, w, label="LGAT (AC + Topo)", color="#1f77b4")
         ax.bar(x + w / 2, dc_vals, w, label="LGAT (DC-only)", color="#7f7f7f")
         ax.set_xticks(x)
-        ax.set_xticklabels(["case89", "case118", "illinois200"])
+        ax.set_xticklabels(["case89", "case118", "ill200-N2", "ill200-N1"], fontsize=8.5)
         ax.set_ylabel(ylabel)
         ax.grid(axis="y", alpha=0.3)
 
@@ -149,8 +150,8 @@ def plot_ac_vs_dc(data: dict) -> None:
 def write_markdown_tables(data: dict) -> None:
     lines = ["# Zero-Shot Benchmark & Conformal Sweep Tables\n"]
     lines.append("## 1. Non-AI Baselines vs. Conformal Models ($\\alpha = 0.10$)\n")
-    lines.append("| Method | case89pegase (Coll / Mitig / Lat) | case118 (Coll / Mitig / Lat) | case_illinois200 (Coll / Mitig / Lat) |")
-    lines.append("| :--- | :---: | :---: | :---: |")
+    lines.append("| Method | " + " | ".join(f"{g} (Coll / Mitig / Lat)" for g in GRIDS) + " |")
+    lines.append("| :--- | " + " | ".join(":---:" for _ in GRIDS) + " |")
 
     for b in ["No-Action", "Random", "DC-Screening", "LODF", "AC-Oracle"]:
         cells = []
@@ -169,8 +170,8 @@ def write_markdown_tables(data: dict) -> None:
         lines.append(f"| `{m}` | " + " | ".join(cells) + " |")
 
     lines.append("\n## 2. Conformal $\\alpha$-Sweep (`lgat_layer` vs. `lgat_graph`)\n")
-    lines.append("| Model | $\\alpha$ | $q_{\\text{safe}}$ | case89 (Coll / Mitig@3 / Abst) | case118 (Coll / Mitig@3 / Abst) | illinois200 (Coll / Mitig@3 / Abst) |")
-    lines.append("| :--- | :---: | :---: | :---: | :---: | :---: |")
+    lines.append("| Model | $\\alpha$ | $q_{\\text{safe}}$ | " + " | ".join(f"{g} (Coll / Mitig@3 / Abst)" for g in GRIDS) + " |")
+    lines.append("| :--- | :---: | :---: | " + " | ".join(":---:" for _ in GRIDS) + " |")
     for m in ["lgat_layer", "lgat_graph"]:
         for a in ["0.05", "0.1", "0.15", "0.2"]:
             gs = data["models"][m]["alpha_sweep"][a]
@@ -180,6 +181,20 @@ def write_markdown_tables(data: dict) -> None:
                 for g in GRIDS
             ]
             lines.append(f"| `{m}` | {float(a):.2f} | {q_s:.4f} | " + " | ".join(cells) + " |")
+
+    lines.append("\n## 3. Multi-Seed Mean $\\pm$ Std ($\\alpha = 0.10$, 3 Seeds)\n")
+    lines.append("| Model | Seeds | " + " | ".join(f"{g} (ConfColl / ConfMitig@3)" for g in GRIDS) + " |")
+    lines.append("| :--- | :---: | " + " | ".join(":---:" for _ in GRIDS) + " |")
+    for m in ["lgat_graph", "lgat_layer", "gcn_layer", "mlp_layer"]:
+        ms = data["models"][m].get("multi_seed")
+        if not ms:
+            continue
+        cells = [
+            f"{ms[g]['conf_top1_coll_pct']['mean']:.1f}$\\pm${ms[g]['conf_top1_coll_pct']['std']:.1f}% / "
+            f"{ms[g]['conf_topk_mitig_pct']['mean']:.1f}$\\pm${ms[g]['conf_topk_mitig_pct']['std']:.1f}%"
+            for g in GRIDS
+        ]
+        lines.append(f"| `{m}` | {ms['n_seeds']} | " + " | ".join(cells) + " |")
 
     TABLE_PATH.write_text("\n".join(lines) + "\n", encoding="utf-8")
 

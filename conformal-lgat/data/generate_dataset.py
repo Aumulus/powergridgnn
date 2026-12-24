@@ -68,6 +68,13 @@ GRID_REGIMES = {
         "jitter": 0.12,
         "fault_mode": "N-2",
     },
+    "case_illinois200_n1": {
+        "role": "zero_shot_test",
+        "base_case": "case_illinois200",
+        "scale_range": (0.90, 0.98),
+        "jitter": 0.12,
+        "fault_mode": "N-1",
+    },
 }
 
 
@@ -79,9 +86,10 @@ def sample_healthy_operating_point(
     max_tries: int = 12,
 ):
     """Perturb load scale + per-bus load jitter + gen dispatch until strictly AC-healthy."""
+    base_case = GRID_REGIMES.get(case_name, {}).get("base_case", case_name)
     for _ in range(max_tries):
         scale = float(rng.uniform(scale_range[0], scale_range[1]))
-        net, _ = load_grid(case_name, load_scale=scale)
+        net, _ = load_grid(base_case, load_scale=scale)
 
         if len(net.load) > 0:
             bus_mult = rng.uniform(1.0 - jitter, 1.0 + jitter, size=len(net.load))
@@ -330,7 +338,7 @@ def main() -> None:
     shard_dir = None if args.smoke else (out_dir / "shards")
 
     # 1. Generate requested grids individually and save per-grid .pt
-    grid_order = ["case_ieee30", "case39", "case89pegase", "case118", "case_illinois200"]
+    grid_order = ["case_ieee30", "case39", "case89pegase", "case118", "case_illinois200", "case_illinois200_n1"]
     if not args.merge_only:
         for idx, case_name in enumerate(grid_order):
             if case_name not in selected:
@@ -373,7 +381,7 @@ def main() -> None:
         torch.save(val_all, out_dir / "val.pt")
         torch.save(cal_all, out_dir / "cal.pt")
 
-    for case_name in ["case89pegase", "case118", "case_illinois200"]:
+    for case_name in ["case89pegase", "case118", "case_illinois200", "case_illinois200_n1"]:
         test_path = out_dir / f"test_{case_name}.pt"
         if test_path.exists() and case_name not in manifest["grids"]:
             manifest["grids"][case_name] = summarize_samples(torch.load(test_path, weights_only=False))

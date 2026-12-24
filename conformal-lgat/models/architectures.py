@@ -62,6 +62,7 @@ class LineGraphGCN(nn.Module):
         self.convs = nn.ModuleList([GCNConv(hidden_dim, hidden_dim) for _ in range(num_layers)])
         self.norms = nn.ModuleList([nn.LayerNorm(hidden_dim) for _ in range(num_layers)])
         self.dropout = nn.Dropout(dropout)
+        self.input_skip = nn.Linear(in_dim, hidden_dim)
         self.heads = MultiTaskHeads(hidden_dim, dropout=dropout)
 
     def forward(self, x: torch.Tensor, edge_index: torch.Tensor, edge_attr=None, batch=None) -> dict[str, torch.Tensor]:
@@ -71,7 +72,7 @@ class LineGraphGCN(nn.Module):
             h_next = norm(h_next)
             h_next = F.gelu(h_next)
             h = h + self.dropout(h_next)
-        return self.heads(h)
+        return self.heads(h + self.input_skip(x))
 
 
 class LineGraphGAT(nn.Module):
@@ -112,6 +113,7 @@ class LineGraphGAT(nn.Module):
         else:
             self.norms = nn.ModuleList([nn.LayerNorm(hidden_dim) for _ in range(num_layers)])
         self.dropout = nn.Dropout(dropout)
+        self.input_skip = nn.Linear(in_dim, hidden_dim)
         self.heads = MultiTaskHeads(hidden_dim, dropout=dropout)
 
     def forward(
@@ -130,4 +132,4 @@ class LineGraphGAT(nn.Module):
                 h_next = norm(h_next)
             h_next = F.gelu(h_next)
             h = h + self.dropout(h_next)
-        return self.heads(h)
+        return self.heads(h + self.input_skip(x))
