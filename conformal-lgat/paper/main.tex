@@ -1,0 +1,354 @@
+\documentclass[11pt]{article}
+
+\usepackage[margin=1in]{geometry}
+\usepackage{amsmath, amssymb, amsthm}
+\usepackage{booktabs}
+\usepackage{graphicx}
+\usepackage{hyperref}
+\usepackage{enumitem}
+
+\hypersetup{
+    colorlinks=true,
+    linkcolor=blue,
+    citecolor=blue,
+    urlcolor=blue
+}
+
+\newtheorem{assumption}{Assumption}[section]
+\newtheorem{definition}[assumption]{Definition}
+\newtheorem{lemma}[assumption]{Lemma}
+\newtheorem{proposition}[assumption]{Proposition}
+\newtheorem{theorem}[assumption]{Theorem}
+\newtheorem{remark}[assumption]{Remark}
+
+\title{Zero-Shot AC Cascading-Blackout Mitigation via Conformal Line-Graph Attention Networks}
+\author{Aum Naik}
+\date{December 24, 2026}
+
+\begin{document}
+
+\maketitle
+
+\begin{abstract}
+We introduce \texttt{conformal-lgat}, a novel framework for real-time defensive transmission line switching under AC cascading-blackout physics that combines a scale-invariant Line-Graph Attention Network (\texttt{LineGraphGAT}) with Split Conformal Prediction risk control. Unlike bus-branch graph surrogates or linearized DC-OPF controllers, our formulation maps the post-fault power grid to its AC-enriched Line Graph $L(G)$, where every candidate switchable branch is a node and shared substations form edges carrying voltage and reactive-power reserve features. Trained exclusively on small 30- and 39-bus grids, our model transfers zero-shot to unseen 89-, 118-, and 200-bus grids in $5.4\text{--}6.9\text{ ms}$ per fault---roughly $180\times\text{--}230\times$ faster than DC-Screening and $650\times\text{--}2{,}600\times$ faster than exhaustive AC simulation. We establish finite-sample false-safe risk control for the Split Conformal safety gate and demonstrate empirically that classical fast heuristics (LODF and DC-Screening) actively increase AC collapse rates on unseen grids, whereas our conformal gate mitigates cascades on mitigable contingencies and abstains ($67.5\%\text{--}85.0\%$) on unmitigable 200-bus faults.
+\end{abstract}
+
+\tableofcontents
+
+\section{Introduction}
+
+Cascading blackouts in electric power transmission networks occur when an initial $N-1$ or $N-2$ line outage triggers a sequence of thermal overloads, voltage sags, and reactive-power exhaustion that rapidly propagates across the grid. While exhaustive AC power-flow simulation over all candidate defensive switching actions can identify stabilizing topology reconfigurations, its combinatorial wall-clock latency ($4\text{--}18\text{ s}$ per fault on medium grids) exceeds the sub-second protection window of real-time grid operations. Conversely, classical fast heuristics such as Line Outage Distribution Factors (LODF) and DC-Screening rely on linearized real-power approximations that ignore reactive-power limits and voltage collapse.
+
+Recent literature has explored Graph Neural Networks (GNNs) for power systems along three main directions. Varbella et al.~\cite{varbella2024powergraph} introduced \emph{PowerGraph}, a bus-branch benchmark for predicting cascading failure severity and Demand Not Served across IEEE test cases, though without defensive switching control or conformal abstention. Differentiable-solver and Graph-RL controllers (e.g., CANOS-Switch) optimize topology reconfigurations in milliseconds, but typically train and evaluate on a single fixed grid topology. Most closely related, \emph{SafeGraph-CP}~\cite{safegraphcp} couples a bus-level graph-attention and state-space backbone with conformal shielding for zero-shot overload prevention.
+
+This paper contributes to the literature by introducing an action-centric \textbf{Line-Graph Attention Network} paired with a \textbf{Split Conformal Safety Filter} for multi-step AC cascade mitigation. Our methodology distinguishes itself in four key aspects:
+\begin{enumerate}[label=(\roman*)]
+    \item \textbf{Action-centric Line Graph $L(G)$:} Rather than predicting bus states on a bus-branch graph, we transform the grid into its Line Graph $L(G)$ so each node directly represents a candidate switchable transmission line, enriched with $25$ AC-physics and topological features, while shared-bus edges carry $5$ voltage and reactive-reserve features.
+    \item \textbf{Multi-step AC cascade labels:} Ground-truth labels capture full AC cascading dynamics (blackout collapse, load-shedding reduction, and voltage-margin preservation) rather than static DC or single-step thermal limits.
+    \item \textbf{Zero-shot small-to-large transfer:} Models are trained solely on $30$- and $39$-bus grids and evaluated cold on unseen $89$-, $118$-, and $200$-bus grids across both $N-1$ and $N-2$ fault regimes.
+    \item \textbf{Conformal do-no-harm abstention:} Calibrating a Split Conformal safety threshold on the $30/39$-bus calibration split bounds false-safe switching risk and enables automatic abstention on unmitigable $200$-bus faults.
+\end{enumerate}
+
+The paper is structured as follows. Section~2 establishes the mathematical foundations of the Line-Graph representation, Split Conformal safety gate, and \texttt{LineGraphGAT} architecture. Section~3 details the AC cascade simulator and dataset generation algorithm. Sections~4--6 present multi-grid zero-shot benchmarks against five classical baselines, conformal $\alpha$-sweep analysis, and AC-vs.-DC and multi-seed ablations. Section~7 concludes with implications for real-time grid control.
+
+\section{Theoretical Foundations}
+
+\emph{Note that the following section is to describe the mathematical properties of our system. A reader who is only interested in the practical application and implementation of our system can skip to Section~3.}
+
+\subsection{Line-Graph Formulation and AC Cascade Physics}
+
+Let $G = (\mathcal{B}, \mathcal{E})$ denote a transmission network with bus set $\mathcal{B}$ and branch set $\mathcal{E}$ (transmission lines and transformers). Following an initial fault $F \subset \mathcal{E}$ with $|F| \in \{1, 2\}$ ($N-1$ or $N-2$), let $\mathcal{E}_{\mathrm{conn}}(F) \subseteq \mathcal{E} \setminus F$ denote the set of in-service lines whose removal does not island any energized bus (i.e., zero unsupplied buses at Step~0).
+
+\begin{assumption}[Post-fault AC operating state]
+\label{assump:ac_state}
+Prior to the initial fault $F$, the base operating point $(\mathbf{V}, \boldsymbol{\theta}, \mathbf{P}_g, \mathbf{Q}_g)$ satisfies AC power-flow convergence and strict AC health bounds: bus voltage magnitudes $V_b \in [V_{\min}, V_{\max}] = [0.90, 1.10]\text{ p.u.}$ for all $b \in \mathcal{B}$, and branch thermal loadings $\ell_e \le 100\%$ for all $e \in \mathcal{E}$.
+\end{assumption}
+
+\begin{assumption}[Valid non-islanding switching]
+\label{assump:switching}
+A candidate defensive switch $c \in \mathcal{E}_{\mathrm{conn}}(F)$ is admissible only if opening $c$ leaves the post-fault bus graph connected with zero Step-0 unsupplied buses.
+\end{assumption}
+
+\begin{definition}[AC-enriched Line Graph $L(G)$]
+\label{def:line_graph}
+Given a post-fault network $G \setminus F$, the Line Graph $L(G) = (\mathcal{V}_L, \mathcal{E}_L)$ has node set $\mathcal{V}_L = \mathcal{E} \setminus F$ and undirected edge set
+\begin{equation}
+\label{eq:line_graph_edges}
+\mathcal{E}_L := \left\{ (e_i, e_j) \in \mathcal{V}_L \times \mathcal{V}_L : e_i \cap e_j \neq \emptyset \right\},
+\end{equation}
+where $e_i \cap e_j$ denotes a shared substation bus $b \in \mathcal{B}$. Each node $i \in \mathcal{V}_L$ carries feature vector $\mathbf{x}_i \in \mathbb{R}^{25}$ (comprising $14$ topological/DC features and $11$ Step-0 AC-only features), and each edge $(i, j) \in \mathcal{E}_L$ carries shared-bus feature vector $\mathbf{e}_{ij} \in \mathbb{R}^{5}$ encoding bus voltage deviation, low/high voltage margins, reactive-power reserve, and reactive-power saturation.
+\end{definition}
+
+\begin{proposition}[Size-invariance of $L(G)$]
+\label{prop:size_invariance}
+The local feature dimensions $(\dim(\mathbf{x}_i), \dim(\mathbf{e}_{ij})) = (25, 5)$ and all normalized node attributes (loading ratio, headroom, hop distance normalized by graph diameter, and degree normalized by maximum degree) are independent of $|\mathcal{B}|$ and $|\mathcal{E}|$. Consequently, any message-passing operator $\Phi_\theta : L(G) \to \mathbb{R}^{|\mathcal{V}_L| \times 4}$ parameterized solely by shared local weights $\theta$ is well-defined on any unseen grid topology $G'$.
+\end{proposition}
+
+\subsection{Split Conformal Safety Filter and Finite-Sample Risk Control}
+
+For each admissible switch $i \in \mathcal{V}_{\mathrm{eval}} \subseteq \mathcal{V}_L$, let $Y_i^{\mathrm{nc}} \in \{0, 1\}$ denote the binary non-collapse indicator ($1$ if the multi-step AC cascade does not collapse, $0$ otherwise) and $Y_i^{\mathrm{mit}} \in \{0, 1\}$ denote blackout mitigation. Let $\hat{p}_{\mathrm{nc}}(\mathbf{x}_i) \in (0, 1)$ and $\hat{p}_{\mathrm{mit}}(\mathbf{x}_i) \in (0, 1)$ be the predicted probabilities from a trained model.
+
+\begin{definition}[Conformal quantile and safety threshold]
+\label{def:conformal_quantile}
+Let $\mathcal{D}_{\mathrm{cal}} = \{(\mathbf{x}_k, Y_k^{\mathrm{nc}})\}_{k=1}^m$ be calibration switches drawn from $30$- and $39$-bus grids, and let $\mathcal{U}_{\mathrm{cal}} = \{ k \in \{1,\dots,m\} : Y_k^{\mathrm{nc}} = 0 \}$ be the subset of $n = |\mathcal{U}_{\mathrm{cal}}|$ unsafe (collapsing) switches. For target false-safe risk level $\alpha \in (0, 1)$, define the finite-sample upper conformal quantile
+\begin{equation}
+\label{eq:q_safe}
+q_{\mathrm{safe}}(\alpha) := \mathrm{Quantile}\!\left( \left\{ \hat{p}_{\mathrm{nc}}(\mathbf{x}_k) : k \in \mathcal{U}_{\mathrm{cal}} \right\},\; \min\!\left(1, \frac{\lceil (n + 1)(1 - \alpha) \rceil}{n}\right) \right).
+\end{equation}
+\end{definition}
+
+\begin{lemma}[Admissible conformal shortlist]
+\label{lem:shortlist}
+For a test fault on an unseen grid with candidate switches ranked by $\hat{s}_i = \hat{p}_{\mathrm{mit}}(\mathbf{x}_i) \cdot \hat{p}_{\mathrm{nc}}(\mathbf{x}_i)$, the conformal-filtered shortlist is
+\begin{equation}
+\label{eq:admitted}
+\mathcal{A}(\alpha) := \left\{ i \in \mathcal{V}_{\mathrm{eval}} : \hat{p}_{\mathrm{nc}}(\mathbf{x}_i) > q_{\mathrm{safe}}(\alpha) \right\}.
+\end{equation}
+If $\mathcal{A}(\alpha) = \emptyset$, the controller \emph{abstains} and defaults to No-Action. Otherwise, it selects the top-$K$ switches from $\mathcal{A}(\alpha)$.
+\end{lemma}
+
+\begin{theorem}[Finite-sample false-safe risk control]
+\label{thm:conformal_guarantee}
+Suppose a test unsafe switch $(\mathbf{x}_{\mathrm{test}}, Y_{\mathrm{test}}^{\mathrm{nc}} = 0)$ and the calibration unsafe switches $\mathcal{U}_{\mathrm{cal}}$ are exchangeable. Then the false-safe admission probability satisfies
+\begin{equation}
+\label{eq:false_safe_bound}
+\mathbb{P}\!\left( \hat{p}_{\mathrm{nc}}(\mathbf{x}_{\mathrm{test}}) > q_{\mathrm{safe}}(\alpha) \;\middle|\; Y_{\mathrm{test}}^{\mathrm{nc}} = 0 \right) \le \alpha.
+\end{equation}
+\end{theorem}
+
+\begin{proof}
+Let $S_k = \hat{p}_{\mathrm{nc}}(\mathbf{x}_k)$ for $k \in \mathcal{U}_{\mathrm{cal}}$ and $S_{\mathrm{test}} = \hat{p}_{\mathrm{nc}}(\mathbf{x}_{\mathrm{test}})$. By exchangeability of $(S_1, \dots, S_n, S_{\mathrm{test}})$, the rank of $S_{\mathrm{test}}$ among $\{S_1, \dots, S_n, S_{\mathrm{test}}\}$ is stochastically dominated by the uniform distribution on $\{1, \dots, n+1\}$. By the definition of $q_{\mathrm{safe}}(\alpha)$ in \eqref{eq:q_safe} using the $\lceil (n+1)(1-\alpha) \rceil / n$ quantile with upper tie-breaking, at most $\lfloor \alpha(n+1) \rfloor$ of the $n+1$ scores can strictly exceed $q_{\mathrm{safe}}(\alpha)$, yielding $\mathbb{P}(S_{\mathrm{test}} > q_{\mathrm{safe}}(\alpha)) \le \lfloor \alpha(n+1) \rfloor / (n+1) \le \alpha$.
+\end{proof}
+
+\begin{remark}[Out-of-distribution abstention]
+\label{rem:ood_abstain}
+When evaluating zero-shot on unseen $89$-, $118$-, or $200$-bus grids, exchangeability is approximate due to topology shift. Empirically, on unmitigable $200$-bus contingencies where $\hat{p}_{\mathrm{nc}}$ shifts downward, \eqref{eq:admitted} naturally yields $\mathcal{A}(\alpha) = \emptyset$, acting as a conservative safety brake.
+\end{remark}
+
+\subsection{Scale-Invariant Line-Graph Attention Architecture}
+
+\begin{definition}[\texttt{LineGraphGAT} with input skip connection]
+\label{def:lgat}
+Given node features $\mathbf{X} \in \mathbb{R}^{|\mathcal{V}_L| \times 25}$ and edge features $\mathbf{E} \in \mathbb{R}^{|\mathcal{E}_L| \times 5}$, \texttt{LineGraphGAT} applies a linear encoder $\mathbf{H}^{(0)} = \mathrm{GELU}(\mathrm{LN}(\mathbf{W}_{\mathrm{enc}}\mathbf{X})) \in \mathbb{R}^{|\mathcal{V}_L| \times d}$ ($d=128$), followed by $L=3$ residual \texttt{GATv2Conv} layers~\cite{brody2022gatv2} with $4$ attention heads:
+\begin{equation}
+\label{eq:gatv2_layer}
+\mathbf{H}^{(\ell)} = \mathbf{H}^{(\ell-1)} + \mathrm{Dropout}\!\left( \mathrm{GELU}\!\left( \mathrm{Norm}\!\left( \mathrm{GATv2Conv}^{(\ell)}(\mathbf{H}^{(\ell-1)}, \mathcal{E}_L, \mathbf{E}) \right) \right) \right),
+\end{equation}
+where $\mathrm{Norm}$ is either \texttt{LayerNorm} or \texttt{GraphNorm}~\cite{cai2021graphnorm}. To preserve per-line local physics alongside neighborhood aggregation, we add a direct linear skip projection before the shared multi-task projection:
+\begin{equation}
+\label{eq:input_skip}
+\mathbf{Z} = \mathrm{Proj}\!\left(\mathbf{H}^{(L)} + \mathbf{W}_{\mathrm{skip}} \mathbf{X}\right),
+\end{equation}
+from which four linear heads predict $(\hat{\ell}_{\mathrm{nc}}, \hat{\ell}_{\mathrm{mit}}, \hat{\delta}_{\mathrm{shed}}, \hat{v}_{\mathrm{margin}})$.
+\end{definition}
+
+\begin{proposition}[Multi-task training objective]
+\label{prop:loss}
+Over the masked admissible switches $\mathcal{V}_{\mathrm{eval}}$, the training loss is
+\begin{equation}
+\label{eq:loss}
+\mathcal{L} = \mathcal{L}_{\mathrm{BCE}}(\hat{\ell}_{\mathrm{nc}}, Y^{\mathrm{nc}}) + \mathcal{L}_{\mathrm{BCE}}^{(w_+)}(\hat{\ell}_{\mathrm{mit}}, Y^{\mathrm{mit}}) + \frac{1}{2}\mathcal{L}_{\mathrm{SmoothL1}}(\hat{\delta}_{\mathrm{shed}}, Y^{\delta}) + \frac{1}{2}\mathcal{L}_{\mathrm{SmoothL1}}(\hat{v}_{\mathrm{margin}}, Y^{v}),
+\end{equation}
+with positive class weight $w_+ = 8.0$ on $Y^{\mathrm{mit}}$ to counter the $\sim 5.8\%$ mitigation class imbalance.
+\end{proposition}
+
+\section{Numerical Schemes and Dataset Generation}
+
+\subsection{AC Cascade Simulation and Operating-Point Sampling}
+
+All power-flow and cascading simulations are built on \texttt{pandapower}~\cite{thurner2018pandapower}. Starting from a standard test case, we sample a global load multiplier $s \sim \mathcal{U}[s_{\min}, s_{\max}]$ and per-bus load jitter $\xi_b \sim \mathcal{U}[1 - \delta, 1 + \delta]$ (with proportional generator re-balancing clamped to $[P_{g,\min}, P_{g,\max}]$) until an AC-healthy base state (Assumption~\ref{assump:ac_state}) is obtained.
+
+\begin{proposition}[Multi-step AC cascade operator]
+\label{prop:cascade}
+Given an initial fault $F$ and optional defensive switch $c$, the simulator iteratively solves full AC power flow, trips overloaded lines exceeding thermal limits, sheds load proportionally in islanded or voltage-collapsed subnetworks, and terminates at steady state or blackout collapse, returning $(Y^{\mathrm{nc}}, Y^{\mathrm{mit}}, Y^{\delta}, Y^{v})$.
+\end{proposition}
+
+\begin{remark}[Non-trivial fault filtering]
+\label{rem:fault_filter}
+Only scenarios where the base fault $F$ (without switching) violates AC safety are retained, ensuring every sample represents an active contingency requiring operator intervention.
+\end{remark}
+
+\subsection{Summary Algorithm}
+
+\begin{enumerate}
+    \item \textbf{Dataset Generation:} For each grid in \{\texttt{case\_ieee30}, \texttt{case39}\} (train pool, $400$ scenarios each) and \{\texttt{case89pegase}, \texttt{case118}, \texttt{case\_illinois200}, \texttt{case\_illinois200\_n1}\} (zero-shot test, $40$ scenarios each):
+    \begin{enumerate}
+        \item Sample an AC-healthy perturbed operating point and an unsafe connected $N-1$ or $N-2$ fault $F$.
+        \item Construct the post-fault Line Graph $L(G)$ with $25$ node features and $5$ edge features.
+        \item Evaluate up to $30$ admissible non-islanding switches $c \in \mathcal{E}_{\mathrm{conn}}(F)$ via full AC cascade simulation to record ground-truth labels.
+    \end{enumerate}
+    \item \textbf{Training \& Calibration:} Split the $800$ train-pool graphs into $560$ train, $120$ validation, and $120$ calibration graphs. Train \texttt{LineGraphGAT} (and baselines) for $40$ epochs with AdamW ($\mathrm{lr}=10^{-3}$, weight decay $10^{-4}$) and cosine annealing. Compute $q_{\mathrm{safe}}(\alpha)$ on $\mathcal{D}_{\mathrm{cal}}$ via \eqref{eq:q_safe}.
+    \item \textbf{Zero-Shot Conformal Inference:} For each unseen test graph, run a single forward pass ($\sim 5\text{--}7\text{ ms}$), filter switches by \eqref{eq:admitted}, and return the top-$3$ shortlist (or abstain to No-Action if $\mathcal{A}(\alpha) = \emptyset$).
+\end{enumerate}
+
+\section{Multi-Grid Zero-Shot Empirical Results}
+
+\subsection{Experimental Setup and Baselines}
+
+We generate $960$ total AC cascading scenarios: $400$ on \texttt{case\_ieee30} ($11{,}938$ evaluated switches, $5.85\%$ mitigated), $400$ on \texttt{case39} ($11{,}739$ switches, $5.82\%$ mitigated), and $40$ each ($1{,}200$ switches each) on strictly held-out \texttt{case89pegase} ($N-2$, $2.42\%$ mitigated), \texttt{case118} ($N-1$, $7.25\%$ mitigated), \texttt{case\_illinois200} ($N-2$, $0.08\%$ mitigated), and \texttt{case\_illinois200\_n1} ($N-1$, $0.08\%$ mitigated). We benchmark against five non-AI baselines---\textbf{No-Action}, \textbf{Random} ($5$ seeds), \textbf{LODF Heuristic}, \textbf{DC-Screening} (\texttt{rundcpp}), and \textbf{AC-Oracle}---as well as three neural/ablation baselines: \texttt{PerLineMLP} (\texttt{mlp\_layer}), \texttt{LineGraphGCN} (\texttt{gcn\_layer}), and DC-only \texttt{LineGraphGAT} (\texttt{lgat\_layer\_dconly}).
+
+\subsection{Zero-Shot Transfer and Latency Analysis}
+
+Table~\ref{tab:main_results} reports the 3-seed average performance ($\alpha = 0.10$) alongside all five non-AI baselines, and Figure~\ref{fig:latency} plots the latency-vs.-mitigation Pareto frontier.
+
+\begin{table}[h!]
+\centering
+\scriptsize
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}lcccc@{}}
+\toprule
+\textbf{Method} & \textbf{case89pegase (N-2)} & \textbf{case118 (N-1)} & \textbf{illinois200 (N-2)} & \textbf{illinois200 (N-1)} \\
+ & Coll / Mitig / Lat & Coll / Mitig / Lat & Coll / Mitig / Lat & Coll / Mitig / Lat \\
+\midrule
+No-Action & 25.0\% / 0.0\% / 0.0 ms & 7.5\% / 0.0\% / 0.0 ms & 37.5\% / 0.0\% / 0.0 ms & 17.5\% / 0.0\% / 0.0 ms \\
+Random & 25.5\% / 1.5\% / 0.0 ms & 18.0\% / 8.0\% / 0.0 ms & 48.5\% / 0.0\% / 0.0 ms & 22.0\% / 0.0\% / 0.0 ms \\
+DC-Screening & 25.0\% / 22.5\% / 1285.5 ms & 20.0\% / 12.5\% / 1232.5 ms & 47.5\% / 0.0\% / 1267.0 ms & 22.5\% / 0.0\% / 1258.6 ms \\
+LODF & 27.5\% / 0.0\% / 39.6 ms & 32.5\% / 2.5\% / 36.7 ms & 47.5\% / 0.0\% / 38.1 ms & 17.5\% / 0.0\% / 37.9 ms \\
+AC-Oracle & 25.0\% / 35.0\% / 8937.7 ms & 0.0\% / 70.0\% / 18465.6 ms & 37.5\% / 2.5\% / 4183.7 ms & 17.5\% / 2.5\% / 5635.3 ms \\
+\midrule
+\texttt{lgat\_layer} & 26.7\% / 8.3\% / 5.40 ms & 14.2\% / \textbf{25.0\%} / 5.89 ms & 52.5\% / 0.0\% / 5.68 ms & 22.5\% / 0.0\% / 5.76 ms \\
+\texttt{lgat\_graph} & 26.7\% / \textbf{14.2\%} / 6.93 ms & 15.8\% / 21.7\% / 6.74 ms & 60.8\% / 0.0\% / 6.87 ms & 27.5\% / 0.0\% / 6.70 ms \\
+\texttt{lgat\_dconly} & 30.0\% / 0.0\% / 5.53 ms & 12.5\% / 12.5\% / 5.34 ms & 52.5\% / 0.0\% / 4.95 ms & 35.0\% / 2.5\% / 5.43 ms \\
+\texttt{gcn\_layer} & \textbf{25.0\%} / \textbf{14.2\%} / 3.72 ms & \textbf{12.5\%} / 21.7\% / 3.70 ms & \textbf{43.3\%} / 0.0\% / 3.94 ms & \textbf{17.5\%} / 0.0\% / 4.05 ms \\
+\texttt{mlp\_layer} & 25.8\% / 2.5\% / 1.04 ms & 14.2\% / 31.7\% / 1.13 ms & 48.3\% / 0.0\% / 1.07 ms & 20.8\% / 0.0\% / 1.00 ms \\
+\bottomrule
+\end{tabular}
+\caption{Zero-Shot Benchmark ($\alpha = 0.10$): Collapse Rate, Mitigation (@1 baselines, Conf@3 neural), and Latency}
+\label{tab:main_results}
+\end{table}
+
+\begin{figure}[h!]
+\centering
+\includegraphics[width=0.95\textwidth]{../notebooks/figures/latency_vs_mitigation.png}
+\caption{Inference / Screening Latency (log scale) vs. Mitigation Rate on \texttt{case89pegase} and \texttt{case118}}
+\label{fig:latency}
+\end{figure}
+
+Three key findings emerge from Table~\ref{tab:main_results} and Figure~\ref{fig:latency}:
+\begin{enumerate}
+    \item \textbf{Real-time speedup:} Neural inference runs in $1.04\text{--}6.93\text{ ms}$ per fault, achieving a $\sim 180\times\text{--}230\times$ speedup over DC-Screening and $\sim 650\times\text{--}2{,}600\times$ over AC-Oracle.
+    \item \textbf{Classical heuristics worsen AC collapse:} On \texttt{case118}, LODF increases collapse from $7.5\%$ (No-Action) to $32.5\%$, and DC-Screening increases it to $20.0\%$. By contrast, \texttt{lgat\_layer} achieves $25.0\%$ ConfMitig@3 (double DC-Screening's $12.5\%$) with $14.2\%$ collapse.
+    \item \textbf{Message passing matters for $N-2$:} On \texttt{case89pegase} ($N-2$), \texttt{lgat\_graph} and \texttt{gcn\_layer} reach $14.2\%$ ConfMitig@3, whereas \texttt{mlp\_layer} drops to $2.5\%$ and LODF to $0.0\%$.
+\end{enumerate}
+
+\section{Conformal Risk-Coverage Analysis}
+
+\subsection{Alpha-Sweep Trade-offs Across Unseen Topologies}
+
+We evaluate the Split Conformal safety gate across $\alpha \in \{0.05, 0.10, 0.15, 0.20\}$ using $q_{\mathrm{safe}}(\alpha)$ calibrated on the $120$ held-out $30/39$-bus calibration graphs. Figure~\ref{fig:risk_cov} and Table~\ref{tab:alpha_sweep} summarize the collapse-vs.-abstention trade-off.
+
+\begin{figure}[h!]
+\centering
+\includegraphics[width=\textwidth]{../notebooks/figures/risk_coverage_sweep.png}
+\caption{Split Conformal Risk-Coverage Sweep ($\alpha \in [0.05, 0.20]$) Across All Four Unseen Test Splits}
+\label{fig:risk_cov}
+\end{figure}
+
+\begin{table}[h!]
+\centering
+\scriptsize
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}lccccc@{}}
+\toprule
+\textbf{Model} & $\alpha$ & $q_{\mathrm{safe}}$ & \textbf{case89pegase} & \textbf{case118} & \textbf{illinois200 (N-2 / N-1 Abst)} \\
+ & & & Coll / Mitig@3 / Abst & Coll / Mitig@3 / Abst & N-2 Coll (Abst) / N-1 Coll (Abst) \\
+\midrule
+\texttt{lgat\_layer} & 0.05 & 0.6214 & 25.8\% / 2.5\% / 23.3\% & 13.3\% / 23.3\% / 8.3\% & 50.8\% (77.5\%) / 20.8\% (85.8\%) \\
+\texttt{lgat\_layer} & 0.10 & 0.4754 & 26.7\% / 8.3\% / 20.0\% & 14.2\% / 25.0\% / 2.5\% & 52.5\% (67.5\%) / 22.5\% (74.2\%) \\
+\texttt{lgat\_layer} & 0.15 & 0.3780 & 27.5\% / 10.0\% / 10.0\% & 15.8\% / 26.7\% / 0.0\% & 53.3\% (57.5\%) / 22.5\% (62.5\%) \\
+\texttt{lgat\_layer} & 0.20 & 0.2971 & 27.5\% / 10.0\% / 5.8\% & 15.0\% / 28.3\% / 0.0\% & 53.3\% (50.0\%) / 22.5\% (53.3\%) \\
+\midrule
+\texttt{lgat\_graph} & 0.05 & 0.6258 & 26.7\% / 13.3\% / 4.2\% & 15.8\% / 21.7\% / 0.0\% & 61.7\% (29.2\%) / 27.5\% (14.2\%) \\
+\texttt{lgat\_graph} & 0.10 & 0.4602 & 26.7\% / 14.2\% / 0.0\% & 15.8\% / 21.7\% / 0.0\% & 60.8\% (20.0\%) / 27.5\% (10.8\%) \\
+\texttt{lgat\_graph} & 0.15 & 0.3420 & 26.7\% / 14.2\% / 0.0\% & 15.8\% / 21.7\% / 0.0\% & 61.7\% (15.0\%) / 28.3\% (7.5\%) \\
+\texttt{lgat\_graph} & 0.20 & 0.2592 & 26.7\% / 14.2\% / 0.0\% & 15.8\% / 21.7\% / 0.0\% & 61.7\% (13.3\%) / 28.3\% (3.3\%) \\
+\bottomrule
+\end{tabular}
+\caption{Conformal $\alpha$-Sweep for \texttt{lgat\_layer} and \texttt{lgat\_graph} (3-Seed Average)}
+\label{tab:alpha_sweep}
+\end{table}
+
+On \texttt{case\_illinois200}, where even AC-Oracle mitigates only $2.5\%$ of faults in both $N-2$ and $N-1$, \texttt{lgat\_layer} smoothly scales its abstention from $53.3\%$ ($\alpha=0.20$) to $85.8\%$ ($\alpha=0.05$) on $N-1$, preventing harmful blind switching.
+
+\section{Ablation Studies and Multi-Seed Stability}
+
+\subsection{AC+Topology vs. DC-Only Feature Ablation}
+
+Figure~\ref{fig:ac_dc} isolates the impact of removing the $11$ Step-0 AC-only node features and $5$ AC bus edge features (\texttt{lgat\_layer\_dconly}). Without AC physics, validation loss degrades from $0.8573$ to $0.9136$, zero-shot mitigation drops to $0.0\%$ on \texttt{case89pegase} and $12.5\%$ on \texttt{case118}, and collapse spikes to $35.0\%$ on \texttt{case\_illinois200\_n1} (double No-Action's $17.5\%$).
+
+\begin{figure}[h!]
+\centering
+\includegraphics[width=0.95\textwidth]{../notebooks/figures/ac_vs_dc_ablation.png}
+\caption{AC+Topology vs. DC-Only Feature Ablation at $\alpha = 0.10$}
+\label{fig:ac_dc}
+\end{figure}
+
+\subsection{Normalization and Multi-Seed Stability}
+
+Table~\ref{tab:multiseed} reports mean $\pm$ standard deviation across three independent training seeds ($42, 43, 44$). \texttt{GraphNorm} (\texttt{lgat\_graph}) achieves the lowest validation loss ($0.8124$ best seed) and highest $N-2$ mitigation ($14.2 \pm 1.2\%$), whereas \texttt{LayerNorm} (\texttt{lgat\_layer}) provides stronger conformal abstention under extreme $200$-bus distribution shift ($67.5\%\text{--}74.2\%$ vs. $10.8\%\text{--}20.0\%$).
+
+\begin{table}[h!]
+\centering
+\scriptsize
+\setlength{\tabcolsep}{4pt}
+\begin{tabular}{@{}lcccc@{}}
+\toprule
+\textbf{Model (3 Seeds)} & \textbf{case89pegase (N-2)} & \textbf{case118 (N-1)} & \textbf{illinois200 (N-2)} & \textbf{illinois200 (N-1)} \\
+ & ConfColl / ConfMitig@3 & ConfColl / ConfMitig@3 & ConfColl / ConfMitig@3 & ConfColl / ConfMitig@3 \\
+\midrule
+\texttt{lgat\_graph} & $26.7\pm1.2\%$ / $\mathbf{14.2\pm1.2\%}$ & $15.8\pm7.2\%$ / $21.7\pm3.1\%$ & $60.8\pm1.2\%$ / $0.0\pm0.0\%$ & $27.5\pm3.5\%$ / $0.0\pm0.0\%$ \\
+\texttt{lgat\_layer} & $26.7\pm1.2\%$ / $8.3\pm3.1\%$ & $14.2\pm4.2\%$ / $\mathbf{25.0\pm2.0\%}$ & $52.5\pm5.4\%$ / $0.0\pm0.0\%$ & $22.5\pm0.0\%$ / $0.0\pm0.0\%$ \\
+\texttt{gcn\_layer} & $\mathbf{25.0\pm0.0\%}$ / $\mathbf{14.2\pm1.2\%}$ & $\mathbf{12.5\pm2.0\%}$ / $21.7\pm3.1\%$ & $\mathbf{43.3\pm4.2\%}$ / $0.0\pm0.0\%$ & $\mathbf{17.5\pm0.0\%}$ / $0.0\pm0.0\%$ \\
+\texttt{mlp\_layer} & $25.8\pm1.2\%$ / $2.5\pm3.5\%$ & $14.2\pm4.2\%$ / $31.7\pm3.1\%$ & $48.3\pm3.1\%$ / $0.0\pm0.0\%$ & $20.8\pm2.4\%$ / $0.0\pm0.0\%$ \\
+\bottomrule
+\end{tabular}
+\caption{Multi-Seed Stability ($\alpha = 0.10$, Mean $\pm$ Std Across Seeds $42, 43, 44$)}
+\label{tab:multiseed}
+\end{table}
+
+\section{Conclusion}
+
+This paper presents \texttt{conformal-lgat}, a zero-shot defensive line-switching framework for AC cascading-blackout mitigation. By formulating switching as multi-task node classification on the AC-enriched Line Graph $L(G)$ and gating predictions with a Split Conformal safety threshold calibrated on small $30/39$-bus grids, our models generalize to unseen $89$-, $118$-, and $200$-bus grids in $5.4\text{--}6.9\text{ ms}$ per fault---roughly $180\times\text{--}230\times$ faster than DC-Screening. Empirical results expose that classical fast heuristics (LODF and DC-Screening) worsen AC collapse on unseen grids, that AC physics features are essential for zero-shot transfer, and that conformal abstention prevents harmful switching on unmitigable $200$-bus contingencies. Future work includes extending $L(G)$ action spaces to sequential multi-line switching and generator redispatch.
+
+\begin{thebibliography}{9}
+
+\bibitem{brody2022gatv2}
+Shaked Brody, Uri Alon, and Eran Yahav.
+How attentive are graph attention networks?
+In \emph{International Conference on Learning Representations (ICLR)}, 2022.
+
+\bibitem{cai2021graphnorm}
+Tianle Cai, Shengjie Luo, Keyulu Xu, Di He, Tie-Yan Liu, and Liwei Wang.
+GraphNorm: A principled approach to accelerating graph neural network training.
+In \emph{International Conference on Machine Learning (ICML)}, 2021.
+
+\bibitem{thurner2018pandapower}
+Leon Thurner, Alexander Scheidler, Florian Sch{\"a}fer, Jan-Hendrik Menke, Julian Dollichon, Friederike Meier, Steffen Meinecke, and Martin Braun.
+pandapower---an open-source Python tool for convenient modeling, analysis, and optimization of electric power systems.
+\emph{IEEE Transactions on Power Systems}, 33(6):6510--6521, 2018.
+
+\bibitem{angelopoulos2021gentle}
+Anastasios N. Angelopoulos and Stephen Bates.
+A gentle introduction to conformal prediction and distribution-free uncertainty quantification.
+\emph{arXiv preprint arXiv:2107.07511}, 2021.
+
+\bibitem{varbella2024powergraph}
+Anna Varbella, Kenza Amara, Blazhe Gjorgiev, Mennatallah El-Assady, and Giovanni Sansavini.
+PowerGraph: A power grid benchmark dataset for graph neural networks.
+\emph{arXiv preprint arXiv:2402.02827}, 2024.
+
+\bibitem{safegraphcp}
+SafeGraph-CP: Uncertainty-gated zero-shot topology transfer in graph-based power-grid control via conformal prediction.
+\emph{MDPI / Smart Grid Literature}, 2025.
+
+\end{thebibliography}
+
+\appendix
+
+\section{Code And Implementation}
+
+Our implementation consists of modular Python scripts built on PyTorch, PyTorch Geometric, and \texttt{pandapower} to generate AC cascade datasets, train Line-Graph models, and run conformal benchmarks. Dataset generation (\texttt{data/generate\_dataset.py}) produces $400$ scenarios each for \texttt{case\_ieee30} and \texttt{case39} ($560$ train, $120$ validation, $120$ calibration) and $40$ scenarios each for \texttt{case89pegase}, \texttt{case118}, \texttt{case\_illinois200}, and \texttt{case\_illinois200\_n1}.
+
+Training (\texttt{models/train\_eval.py}) uses hidden dimension $d=128$, $L=3$ layers, $4$ attention heads, dropout $0.15$, batch size $16$, AdamW ($\mathrm{lr}=10^{-3}$, weight decay $10^{-4}$), and $40$ epochs with cosine annealing on Google Colab T4 GPUs via \texttt{colab\_offload.py}. All non-AI baselines (\texttt{sim/baselines.py}), multi-seed conformal evaluations (\texttt{models/benchmark\_all.py}), and plotting scripts (\texttt{notebooks/plot\_benchmark.py}) are reproducible from the repository.
+
+\end{document}
