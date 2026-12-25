@@ -102,7 +102,8 @@ def plot_latency_vs_mitigation(data: dict) -> None:
             ("AC-Oracle", "*", "#d62728"),
         ]:
             b = data["baselines"][g][bname]
-            ax.scatter(max(b["latency_ms"], 0.5), b["mitig1_pct"], s=130, marker=marker, color=color, label=bname, zorder=4)
+            lbl = f"{bname} (@1)" if bname in ("LODF", "DC-Screening") else bname
+            ax.scatter(max(b["latency_ms"], 0.5), b["mitig1_pct"], s=130, marker=marker, color=color, label=lbl, zorder=4)
 
         # Neural models at alpha=0.10: Ultra-Fast Top-1 & Screen-Then-Verify Top-3
         for m in ["mlp_layer", "gcn_layer", "lgat_layer", "lgat_graph", "gine_graph"]:
@@ -117,7 +118,7 @@ def plot_latency_vs_mitigation(data: dict) -> None:
         ax.set_xlabel("Inference / Screening Latency (ms / fault, log scale)")
         ax.grid(True, which="both", alpha=0.25)
 
-    axes[0].set_ylabel("Mitigation Rate (%)\n(Baselines @1, Neural Conf @3)")
+    axes[0].set_ylabel("Mitigation Rate (%)\n(@1 and Verified@3)")
     axes[1].legend(fontsize=8.5, loc="upper left")
     fig.suptitle("Latency vs. Cascade Mitigation (Zero-Shot Transfer)", fontsize=13, fontweight="bold")
     fig.tight_layout()
