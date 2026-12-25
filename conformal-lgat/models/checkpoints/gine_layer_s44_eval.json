@@ -1,0 +1,73 @@
+{
+  "q_safe": 0.9692562222480774,
+  "results": {
+    "case89pegase": {
+      "n_graphs": 150,
+      "raw_top1_coll_pct": 28.666666666666668,
+      "raw_top1_mitig_pct": 3.3333333333333335,
+      "raw_topk_mitig_pct": 9.333333333333334,
+      "raw_topk_safe_pct": 8.0,
+      "conf_top1_coll_pct": 27.333333333333332,
+      "conf_top1_mitig_pct": 0.0,
+      "conf_topk_mitig_pct": 0.0,
+      "conf_topk_safe_pct": 0.0,
+      "verified_coll_pct": 26.0,
+      "verified_mitig_pct": 0.0,
+      "verified_safe_pct": 0.0,
+      "avg_verified_calls": 0.13333333333333333,
+      "conf_abstain_pct": 86.66666666666667,
+      "avg_shortlist_size": 0.13333333333333333
+    },
+    "case118": {
+      "n_graphs": 150,
+      "raw_top1_coll_pct": 18.0,
+      "raw_top1_mitig_pct": 17.333333333333332,
+      "raw_topk_mitig_pct": 36.0,
+      "raw_topk_safe_pct": 0.6666666666666666,
+      "conf_top1_coll_pct": 12.666666666666666,
+      "conf_top1_mitig_pct": 2.0,
+      "conf_topk_mitig_pct": 2.0,
+      "conf_topk_safe_pct": 0.0,
+      "verified_coll_pct": 12.0,
+      "verified_mitig_pct": 2.0,
+      "verified_safe_pct": 0.0,
+      "avg_verified_calls": 0.19333333333333333,
+      "conf_abstain_pct": 82.66666666666667,
+      "avg_shortlist_size": 0.19333333333333333
+    },
+    "case_illinois200": {
+      "n_graphs": 150,
+      "raw_top1_coll_pct": 58.666666666666664,
+      "raw_top1_mitig_pct": 0.0,
+      "raw_topk_mitig_pct": 0.0,
+      "raw_topk_safe_pct": 0.0,
+      "conf_top1_coll_pct": 37.333333333333336,
+      "conf_top1_mitig_pct": 0.0,
+      "conf_topk_mitig_pct": 0.0,
+      "conf_topk_safe_pct": 0.0,
+      "verified_coll_pct": 37.333333333333336,
+      "verified_mitig_pct": 0.0,
+      "verified_safe_pct": 0.0,
+      "avg_verified_calls": 0.0,
+      "conf_abstain_pct": 100.0,
+      "avg_shortlist_size": 0.0
+    },
+    "case_illinois200_n1": {
+      "n_graphs": 150,
+      "raw_top1_coll_pct": 42.0,
+      "raw_top1_mitig_pct": 0.0,
+      "raw_topk_mitig_pct": 0.0,
+      "raw_topk_safe_pct": 0.0,
+      "conf_top1_coll_pct": 30.0,
+      "conf_top1_mitig_pct": 0.0,
+      "conf_topk_mitig_pct": 0.0,
+      "conf_topk_safe_pct": 0.0,
+      "verified_coll_pct": 30.0,
+      "verified_mitig_pct": 0.0,
+      "verified_safe_pct": 0.0,
+      "avg_verified_calls": 0.0,
+      "conf_abstain_pct": 100.0,
+      "avg_shortlist_size": 0.0
+    }
+  }
+}

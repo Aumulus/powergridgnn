@@ -1,0 +1,73 @@
+{
+  "q_safe": 0.9482967853546143,
+  "results": {
+    "case89pegase": {
+      "n_graphs": 150,
+      "raw_top1_coll_pct": 29.333333333333332,
+      "raw_top1_mitig_pct": 4.0,
+      "raw_topk_mitig_pct": 11.333333333333334,
+      "raw_topk_safe_pct": 10.666666666666666,
+      "conf_top1_coll_pct": 26.0,
+      "conf_top1_mitig_pct": 2.6666666666666665,
+      "conf_topk_mitig_pct": 2.6666666666666665,
+      "conf_topk_safe_pct": 2.6666666666666665,
+      "verified_coll_pct": 26.0,
+      "verified_mitig_pct": 2.6666666666666665,
+      "verified_safe_pct": 2.6666666666666665,
+      "avg_verified_calls": 0.05333333333333334,
+      "conf_abstain_pct": 94.66666666666667,
+      "avg_shortlist_size": 0.05333333333333334
+    },
+    "case118": {
+      "n_graphs": 150,
+      "raw_top1_coll_pct": 16.666666666666668,
+      "raw_top1_mitig_pct": 14.666666666666666,
+      "raw_topk_mitig_pct": 34.666666666666664,
+      "raw_topk_safe_pct": 1.3333333333333333,
+      "conf_top1_coll_pct": 14.0,
+      "conf_top1_mitig_pct": 1.3333333333333333,
+      "conf_topk_mitig_pct": 1.3333333333333333,
+      "conf_topk_safe_pct": 0.0,
+      "verified_coll_pct": 13.333333333333334,
+      "verified_mitig_pct": 1.3333333333333333,
+      "verified_safe_pct": 0.0,
+      "avg_verified_calls": 0.09333333333333334,
+      "conf_abstain_pct": 94.0,
+      "avg_shortlist_size": 0.09333333333333334
+    },
+    "case_illinois200": {
+      "n_graphs": 150,
+      "raw_top1_coll_pct": 46.0,
+      "raw_top1_mitig_pct": 0.0,
+      "raw_topk_mitig_pct": 0.0,
+      "raw_topk_safe_pct": 0.0,
+      "conf_top1_coll_pct": 37.333333333333336,
+      "conf_top1_mitig_pct": 0.0,
+      "conf_topk_mitig_pct": 0.0,
+      "conf_topk_safe_pct": 0.0,
+      "verified_coll_pct": 37.333333333333336,
+      "verified_mitig_pct": 0.0,
+      "verified_safe_pct": 0.0,
+      "avg_verified_calls": 0.0,
+      "conf_abstain_pct": 100.0,
+      "avg_shortlist_size": 0.0
+    },
+    "case_illinois200_n1": {
+      "n_graphs": 150,
+      "raw_top1_coll_pct": 32.0,
+      "raw_top1_mitig_pct": 0.0,
+      "raw_topk_mitig_pct": 0.0,
+      "raw_topk_safe_pct": 0.0,
+      "conf_top1_coll_pct": 30.0,
+      "conf_top1_mitig_pct": 0.0,
+      "conf_topk_mitig_pct": 0.0,
+      "conf_topk_safe_pct": 0.0,
+      "verified_coll_pct": 30.0,
+      "verified_mitig_pct": 0.0,
+      "verified_safe_pct": 0.0,
+      "avg_verified_calls": 0.0,
+      "conf_abstain_pct": 100.0,
+      "avg_shortlist_size": 0.0
+    }
+  }
+}

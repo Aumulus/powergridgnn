@@ -17,6 +17,7 @@ conformal-lgat/data/**/*.npz
 conformal-lgat/data/**/*.parquet
 conformal-lgat/models/**/*.pt
 conformal-lgat/models/**/*.ckpt
+conformal-lgat/paper/*.zip
 
 # OS / Editor
 .DS_Store

@@ -48,13 +48,6 @@
     "bus_q_saturated"
   ],
   "grids": {
-    "case_illinois200_n1": {
-      "scenarios": 40,
-      "eval_switches": 1200,
-      "no_collapse_rate": 0.7617,
-      "mitigated_rate": 0.0008,
-      "ac_safe_rate": 0.0008
-    },
     "case_ieee30": {
       "scenarios": 400,
       "eval_switches": 11938,
@@ -70,26 +63,33 @@
       "ac_safe_rate": 0.0048
     },
     "case89pegase": {
-      "scenarios": 40,
-      "eval_switches": 1200,
-      "no_collapse_rate": 0.7367,
-      "mitigated_rate": 0.0242,
-      "ac_safe_rate": 0.0242
+      "scenarios": 150,
+      "eval_switches": 4500,
+      "no_collapse_rate": 0.706,
+      "mitigated_rate": 0.0236,
+      "ac_safe_rate": 0.0227
     },
     "case118": {
-      "scenarios": 40,
-      "eval_switches": 1200,
-      "no_collapse_rate": 0.8033,
-      "mitigated_rate": 0.0725,
-      "ac_safe_rate": 0.0008
+      "scenarios": 150,
+      "eval_switches": 4500,
+      "no_collapse_rate": 0.7676,
+      "mitigated_rate": 0.166,
+      "ac_safe_rate": 0.0056
     },
     "case_illinois200": {
-      "scenarios": 40,
-      "eval_switches": 1200,
-      "no_collapse_rate": 0.5142,
-      "mitigated_rate": 0.0008,
-      "ac_safe_rate": 0.0008
+      "scenarios": 150,
+      "eval_switches": 4500,
+      "no_collapse_rate": 0.4702,
+      "mitigated_rate": 0.0004,
+      "ac_safe_rate": 0.0004
+    },
+    "case_illinois200_n1": {
+      "scenarios": 150,
+      "eval_switches": 4500,
+      "no_collapse_rate": 0.5676,
+      "mitigated_rate": 0.0002,
+      "ac_safe_rate": 0.0002
     }
   },
-  "elapsed_sec": 378.6
+  "elapsed_sec": 2.1
 }

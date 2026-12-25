@@ -195,7 +195,13 @@ def generate_one_scenario(
         return None
 
     if len(valid_idx) > max_cands:
-        valid_idx = list(rng.choice(valid_idx, size=max_cands, replace=False))
+        # Physics-guided candidate pool: prioritize lines closest to fault & highest loading
+        idx_load = NODE_FEATURE_NAMES.index("loading_norm")
+        idx_hop = NODE_FEATURE_NAMES.index("hop_to_fault_norm")
+        valid_idx = sorted(
+            valid_idx,
+            key=lambda i: (float(lg["x"][i, idx_hop]), -float(lg["x"][i, idx_load])),
+        )[:max_cands]
 
     for i in valid_idx:
         cid = int(lg["line_ids"][i])
@@ -312,7 +318,7 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Generate Line-Graph AC cascade datasets.")
     parser.add_argument("--smoke", action="store_true", help="Small smoke test (12 train / 6 test per grid).")
     parser.add_argument("--n-train-per-grid", type=int, default=120)
-    parser.add_argument("--n-test-per-grid", type=int, default=40)
+    parser.add_argument("--n-test-per-grid", type=int, default=150)
     parser.add_argument("--max-cands", type=int, default=30)
     parser.add_argument("--grids", nargs="*", default=None, help="Subset of grids to generate")
     parser.add_argument("--merge-only", action="store_true", help="Only merge existing grid_*.pt files")

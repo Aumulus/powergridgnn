@@ -1,15 +1,6 @@
 """
-Unified head-to-head benchmark: Non-AI baselines vs. Neural models + Conformal Risk Control.
-
-Evaluates on the exact same held-out scenarios in:
-  - data/processed/test_case89pegase.pt
-  - data/processed/test_case118.pt
-  - data/processed/test_case_illinois200.pt
-
-Baselines:
-  - No-Action, Random (5 seeds), DC-Screening, LODF Heuristic, AC-Oracle
-Neural models (from models/checkpoints/*.pt):
-  - lgat_layer, lgat_graph, lgat_layer_dconly, gcn_layer, mlp_layer
+Unified head-to-head benchmark: Non-AI baselines (@1 & @3) vs. Neural models (@1, @3, Screen-Then-Verify)
+with scenario-level Split Conformal calibration and bootstrap 95% confidence intervals.
 
 Usage:
     python models/benchmark_all.py
@@ -21,6 +12,7 @@ import json
 import sys
 import time
 from pathlib import Path
+from joblib import Parallel, delayed
 import numpy as np
 import torch
 
@@ -29,21 +21,34 @@ if str(PROJECT_DIR) not in sys.path:
     sys.path.insert(0, str(PROJECT_DIR))
 
 from data.generate_dataset import GRID_REGIMES, sample_healthy_operating_point
-from models.conformal import calibrate_coverage_threshold, calibrate_safety_threshold, evaluate_conformal_filter
+from models.conformal import (
+    calibrate_coverage_threshold,
+    calibrate_safety_threshold_scenario,
+    evaluate_conformal_filter,
+)
 from models.train_eval import build_model, predict_graphs
-from sim.baselines import pick_dc_screening, pick_lodf_heuristic
+from sim.baselines import rank_dc_screening, rank_lodf_heuristic
 from sim.cascade import simulate_ac_cascade
 
 
+def bootstrap_ci(binary_outcomes: list[int], n_boot: int = 1000, seed: int = 42) -> list[float]:
+    """Return [low_pct, high_pct] 95% bootstrap confidence interval for a 0/1 indicator list."""
+    arr = np.asarray(binary_outcomes, dtype=np.float64)
+    if len(arr) == 0:
+        return [0.0, 0.0]
+    rng = np.random.default_rng(seed)
+    means = rng.choice(arr, size=(n_boot, len(arr)), replace=True).mean(axis=1) * 100.0
+    return [round(float(np.percentile(means, 2.5)), 2), round(float(np.percentile(means, 97.5)), 2)]
+
+
 def eval_non_ai_baselines(case_name: str, samples: list[dict], seed: int = 42) -> dict[str, dict]:
-    """Evaluate No-Action, Random, DC-Screening, LODF, and AC-Oracle on saved test scenarios."""
+    """Evaluate No-Action, Random, DC-Screening (@1/@3), LODF (@1/@3), and AC-Oracle."""
     regime = GRID_REGIMES[case_name]
     n = max(len(samples), 1)
 
-    # 1. No-Action
-    no_act_coll = sum(1 for s in samples if s["base_collapsed"])
+    no_act_coll = [int(s["base_collapsed"]) for s in samples]
 
-    # 2. Random (averaged over 5 seeds)
+    # Random (5 seeds)
     rng_rand = np.random.default_rng(seed)
     rand_coll, rand_mitig, rand_safe = [], [], []
     for _ in range(5):
@@ -62,29 +67,30 @@ def eval_non_ai_baselines(case_name: str, samples: list[dict], seed: int = 42) -
         rand_mitig.append(100.0 * m_cnt / n)
         rand_safe.append(100.0 * s_cnt / n)
 
-    # 3. AC-Oracle (ground-truth best switch in eval_mask; time 3 scenarios for ms/fault)
-    oracle_coll, oracle_mitig, oracle_safe = 0, 0, 0
+    # AC-Oracle
+    oracle_coll, oracle_mitig, oracle_safe = [], [], []
     for s in samples:
         mask = s["eval_mask"].numpy()
         y_nc = s["y_no_collapse"].numpy()[mask]
         y_m = s["y_mitigated"].numpy()[mask]
         y_s = s["y_ac_safe"].numpy()[mask]
         if len(y_nc) == 0:
-            oracle_coll += int(s["base_collapsed"])
+            oracle_coll.append(int(s["base_collapsed"]))
+            oracle_mitig.append(0)
+            oracle_safe.append(0)
             continue
-        # Oracle prefers ac_safe > mitigated > no_collapse
         best_score = y_s * 4.0 + y_m * 2.0 + y_nc
         best_i = int(np.argmax(best_score))
-        oracle_coll += int(y_nc[best_i] < 0.5)
-        oracle_mitig += int(y_m[best_i] >= 0.5)
-        oracle_safe += int(y_s[best_i] >= 0.5)
+        oracle_coll.append(int(y_nc[best_i] < 0.5))
+        oracle_mitig.append(int(y_m[best_i] >= 0.5))
+        oracle_safe.append(int(y_s[best_i] >= 0.5))
 
-    # 4. DC-Screening & LODF (reconstruct exact scenario net from scenario_seed)
-    dc_coll, dc_mitig, dc_safe = 0, 0, 0
-    lodf_coll, lodf_mitig, lodf_safe = 0, 0, 0
-    dc_times, lodf_times, oracle_times = [], [], []
+    # DC-Screening (@1 & @3) & LODF (@1 & @3)
+    dc_coll, dc_mitig1, dc_mitig3, dc_safe1 = [], [], [], []
+    lodf_coll, lodf_mitig1, lodf_mitig3, lodf_safe1 = [], [], [], []
+    dc_times, lodf_times, single_ac_times = [], [], []
 
-    for idx_s, s in enumerate(samples):
+    def _eval_one_baseline_scenario(idx_s: int, s: dict):
         rng_s = np.random.default_rng(int(s["scenario_seed"]))
         net, _ = sample_healthy_operating_point(
             case_name, regime["scale_range"], regime["jitter"], rng_s
@@ -94,74 +100,106 @@ def eval_non_ai_baselines(case_name: str, samples: list[dict], seed: int = 42) -
         cand_lids = [int(lid) for lid in line_ids[mask]]
         lid_to_node = {int(line_ids[i]): i for i in np.where(mask)[0]}
         fault = list(s["fault_lines"])
+        bc = int(s["base_collapsed"])
 
         if net is None or not cand_lids:
-            dc_coll += int(s["base_collapsed"])
-            lodf_coll += int(s["base_collapsed"])
-            continue
+            return (bc, 0, 0, 0, 0.0), (bc, 0, 0, 0, 0.0), None
 
-        # DC-Screening
         t0 = time.perf_counter()
-        dc_lid = pick_dc_screening(net, fault, cand_lids)
-        dc_times.append((time.perf_counter() - t0) * 1000.0)
-        if dc_lid is not None and dc_lid in lid_to_node:
-            ni = lid_to_node[dc_lid]
-            dc_coll += int(s["y_no_collapse"][ni].item() < 0.5)
-            dc_mitig += int(s["y_mitigated"][ni].item() >= 0.5)
-            dc_safe += int(s["y_ac_safe"][ni].item() >= 0.5)
+        dc_ranked = [lid for lid in rank_dc_screening(net, fault, cand_lids) if lid in lid_to_node]
+        dc_dt = (time.perf_counter() - t0) * 1000.0
+        if dc_ranked:
+            n0 = lid_to_node[dc_ranked[0]]
+            dc_res = (
+                int(s["y_no_collapse"][n0].item() < 0.5),
+                int(s["y_mitigated"][n0].item() >= 0.5),
+                int(any(s["y_mitigated"][lid_to_node[l]].item() >= 0.5 for l in dc_ranked[:3])),
+                int(s["y_ac_safe"][n0].item() >= 0.5),
+                dc_dt,
+            )
         else:
-            dc_coll += int(s["base_collapsed"])
+            dc_res = (bc, 0, 0, 0, dc_dt)
 
-        # LODF Heuristic
         t0 = time.perf_counter()
-        lodf_lid = pick_lodf_heuristic(net, fault, cand_lids)
-        lodf_times.append((time.perf_counter() - t0) * 1000.0)
-        if lodf_lid is not None and lodf_lid in lid_to_node:
-            ni = lid_to_node[lodf_lid]
-            lodf_coll += int(s["y_no_collapse"][ni].item() < 0.5)
-            lodf_mitig += int(s["y_mitigated"][ni].item() >= 0.5)
-            lodf_safe += int(s["y_ac_safe"][ni].item() >= 0.5)
+        lodf_ranked = [lid for lid in rank_lodf_heuristic(net, fault, cand_lids) if lid in lid_to_node]
+        lodf_dt = (time.perf_counter() - t0) * 1000.0
+        if lodf_ranked:
+            n0 = lid_to_node[lodf_ranked[0]]
+            lodf_res = (
+                int(s["y_no_collapse"][n0].item() < 0.5),
+                int(s["y_mitigated"][n0].item() >= 0.5),
+                int(any(s["y_mitigated"][lid_to_node[l]].item() >= 0.5 for l in lodf_ranked[:3])),
+                int(s["y_ac_safe"][n0].item() >= 0.5),
+                lodf_dt,
+            )
         else:
-            lodf_coll += int(s["base_collapsed"])
+            lodf_res = (bc, 0, 0, 0, lodf_dt)
 
-        # Estimate AC-Oracle latency on first 2 scenarios
-        if idx_s < 2:
+        ac_dt = None
+        if idx_s < 3:
             t0 = time.perf_counter()
-            for cid in cand_lids[:5]:
+            for cid in cand_lids[:3]:
                 simulate_ac_cascade(net, fault_lines=fault, switch_lines=[cid])
-            per_cand_ms = ((time.perf_counter() - t0) * 1000.0) / max(len(cand_lids[:5]), 1)
-            oracle_times.append(per_cand_ms * len(cand_lids))
+            ac_dt = ((time.perf_counter() - t0) * 1000.0) / max(len(cand_lids[:3]), 1)
+
+        return dc_res, lodf_res, ac_dt
+
+    par_out = Parallel(n_jobs=-1)(
+        delayed(_eval_one_baseline_scenario)(idx_s, s) for idx_s, s in enumerate(samples)
+    )
+    for dc_res, lodf_res, ac_dt in par_out:
+        dc_coll.append(dc_res[0]); dc_mitig1.append(dc_res[1]); dc_mitig3.append(dc_res[2]); dc_safe1.append(dc_res[3]); dc_times.append(dc_res[4])
+        lodf_coll.append(lodf_res[0]); lodf_mitig1.append(lodf_res[1]); lodf_mitig3.append(lodf_res[2]); lodf_safe1.append(lodf_res[3]); lodf_times.append(lodf_res[4])
+        if ac_dt is not None:
+            single_ac_times.append(ac_dt)
+
+    per_ac_ms = float(np.mean(single_ac_times)) if single_ac_times else 300.0
+    avg_cands = float(np.mean([int(s["eval_mask"].sum()) for s in samples]))
 
     return {
         "No-Action": {
-            "coll_pct": 100.0 * no_act_coll / n,
+            "coll_pct": 100.0 * float(np.mean(no_act_coll)),
+            "coll_ci95": bootstrap_ci(no_act_coll),
             "mitig1_pct": 0.0,
+            "mitig3_pct": 0.0,
             "ac_safe_pct": 0.0,
             "latency_ms": 0.0,
         },
         "Random": {
             "coll_pct": float(np.mean(rand_coll)),
             "mitig1_pct": float(np.mean(rand_mitig)),
+            "mitig3_pct": float(np.mean(rand_mitig)),
             "ac_safe_pct": float(np.mean(rand_safe)),
             "latency_ms": 0.0,
         },
         "DC-Screening": {
-            "coll_pct": 100.0 * dc_coll / n,
-            "mitig1_pct": 100.0 * dc_mitig / n,
-            "ac_safe_pct": 100.0 * dc_safe / n,
+            "coll_pct": 100.0 * float(np.mean(dc_coll)),
+            "coll_ci95": bootstrap_ci(dc_coll),
+            "mitig1_pct": 100.0 * float(np.mean(dc_mitig1)),
+            "mitig1_ci95": bootstrap_ci(dc_mitig1),
+            "mitig3_pct": 100.0 * float(np.mean(dc_mitig3)),
+            "mitig3_ci95": bootstrap_ci(dc_mitig3),
+            "ac_safe_pct": 100.0 * float(np.mean(dc_safe1)),
             "latency_ms": float(np.mean(dc_times)) if dc_times else 0.0,
         },
         "LODF": {
-            "coll_pct": 100.0 * lodf_coll / n,
-            "mitig1_pct": 100.0 * lodf_mitig / n,
-            "ac_safe_pct": 100.0 * lodf_safe / n,
+            "coll_pct": 100.0 * float(np.mean(lodf_coll)),
+            "coll_ci95": bootstrap_ci(lodf_coll),
+            "mitig1_pct": 100.0 * float(np.mean(lodf_mitig1)),
+            "mitig1_ci95": bootstrap_ci(lodf_mitig1),
+            "mitig3_pct": 100.0 * float(np.mean(lodf_mitig3)),
+            "mitig3_ci95": bootstrap_ci(lodf_mitig3),
+            "ac_safe_pct": 100.0 * float(np.mean(lodf_safe1)),
             "latency_ms": float(np.mean(lodf_times)) if lodf_times else 0.0,
         },
         "AC-Oracle": {
-            "coll_pct": 100.0 * oracle_coll / n,
-            "mitig1_pct": 100.0 * oracle_mitig / n,
-            "ac_safe_pct": 100.0 * oracle_safe / n,
-            "latency_ms": float(np.mean(oracle_times)) if oracle_times else 0.0,
+            "coll_pct": 100.0 * float(np.mean(oracle_coll)),
+            "coll_ci95": bootstrap_ci(oracle_coll),
+            "mitig1_pct": 100.0 * float(np.mean(oracle_mitig)),
+            "mitig3_pct": 100.0 * float(np.mean(oracle_mitig)),
+            "ac_safe_pct": 100.0 * float(np.mean(oracle_safe)),
+            "latency_ms": per_ac_ms * avg_cands,
+            "per_ac_ms": per_ac_ms,
         },
     }
 
@@ -180,30 +218,32 @@ def main() -> None:
 
     summary: dict[str, dict] = {"baselines": {}, "models": {}}
 
-    # 1. Non-AI Baselines
-    print("=== Non-AI Baselines ===", flush=True)
+    # 1. Non-AI Baselines (@1 & @3)
+    print("=== Non-AI Baselines (@1 & @3) ===", flush=True)
     for g in test_grids:
         res = eval_non_ai_baselines(g, test_data[g])
         summary["baselines"][g] = res
-        print(f"\n[{g}]", flush=True)
+        print(f"\n[{g}] (N={len(test_data[g])})", flush=True)
         for bname, m in res.items():
             print(
                 f"  {bname:14s} | Coll={m['coll_pct']:5.1f}% | Mitig@1={m['mitig1_pct']:5.1f}% | "
-                f"AC-Safe={m['ac_safe_pct']:5.1f}% | Latency={m['latency_ms']:7.1f} ms",
+                f"Mitig@3={m['mitig3_pct']:5.1f}% | Latency={m['latency_ms']:7.1f} ms",
                 flush=True,
             )
 
-    # 2. Neural Models + Conformal Alpha Sweep
+    # 2. Neural Models + Scenario-Level Conformal Alpha Sweep + Screen-Then-Verify
     specs = [
         ("lgat_layer", "lgat", "layer", False),
         ("lgat_graph", "lgat", "graph", False),
+        ("gine_layer", "gine", "layer", False),
+        ("gine_graph", "gine", "graph", False),
         ("lgat_layer_dconly", "lgat", "layer", True),
         ("gcn_layer", "gcn", "layer", False),
         ("mlp_layer", "mlp", "layer", False),
     ]
     alphas = [0.05, 0.10, 0.15, 0.20]
 
-    print("\n=== Neural Models & Conformal Risk-Coverage Sweep ===", flush=True)
+    print("\n=== Neural Models, Scenario-Level Conformal Sweep & Screen-Then-Verify ===", flush=True)
     for tag, mname, norm, dc_only in specs:
         seed_ckpts = [
             p for p in [ckpt_dir / f"{tag}.pt", ckpt_dir / f"{tag}_s43.pt", ckpt_dir / f"{tag}_s44.pt"]
@@ -218,14 +258,12 @@ def main() -> None:
             model.load_state_dict(torch.load(ckpt_path, map_location=device, weights_only=True))
 
             cal_p_nc, cal_p_m = predict_graphs(model, cal_raw, device, dc_only=dc_only)
-            p_nc_flat = np.concatenate([p[g["eval_mask"].numpy()] for p, g in zip(cal_p_nc, cal_raw)])
-            y_nc_flat = np.concatenate([g["y_no_collapse"].numpy()[g["eval_mask"].numpy()] for g in cal_raw])
             p_m_flat = np.concatenate([p[g["eval_mask"].numpy()] for p, g in zip(cal_p_m, cal_raw)])
             y_m_flat = np.concatenate([g["y_mitigated"].numpy()[g["eval_mask"].numpy()] for g in cal_raw])
 
             sweep = {}
             for alpha in alphas:
-                q_safe = calibrate_safety_threshold(p_nc_flat, y_nc_flat, alpha=alpha)
+                q_safe = calibrate_safety_threshold_scenario(cal_raw, cal_p_nc, alpha=alpha)
                 q_cov = calibrate_coverage_threshold(p_m_flat, y_m_flat, alpha=alpha)
                 grid_res = {}
                 for g in test_grids:
@@ -234,13 +272,16 @@ def main() -> None:
                     lat_ms = ((time.perf_counter() - t0) * 1000.0) / max(len(test_data[g]), 1)
                     ev = evaluate_conformal_filter(test_data[g], p_nc, p_m, q_safe=q_safe, top_k=3)
                     ev["latency_ms"] = round(lat_ms, 2)
+                    # Parallel 3-core AC verification latency = neural_ms + 1 * per_ac_ms * (1 - abstain)
+                    per_ac = summary["baselines"][g]["AC-Oracle"]["per_ac_ms"]
+                    non_abst = 1.0 - (ev["conf_abstain_pct"] / 100.0)
+                    ev["verified_latency_ms"] = round(lat_ms + per_ac * non_abst, 1)
                     ev["q_safe"] = round(q_safe, 4)
                     ev["q_cov"] = round(q_cov, 4)
                     grid_res[g] = ev
                 sweep[str(alpha)] = grid_res
             seed_runs.append(sweep)
 
-        # Primary alpha_sweep = mean across seeds (preserving exact schema)
         agg_sweep: dict[str, dict] = {}
         for a in [str(x) for x in alphas]:
             agg_sweep[a] = {}
@@ -252,22 +293,26 @@ def main() -> None:
                 }
 
         multi_seed = {"n_seeds": len(seed_runs)}
+        metric_keys = [
+            "raw_top1_coll_pct", "raw_top1_mitig_pct", "raw_topk_mitig_pct",
+            "conf_top1_coll_pct", "conf_top1_mitig_pct", "conf_topk_mitig_pct",
+            "verified_coll_pct", "verified_mitig_pct", "verified_latency_ms",
+            "conf_abstain_pct", "latency_ms",
+        ]
         for g in test_grids:
             multi_seed[g] = {}
-            for k in ["raw_top1_coll_pct", "raw_topk_mitig_pct", "conf_top1_coll_pct", "conf_topk_mitig_pct", "conf_abstain_pct", "latency_ms"]:
+            for k in metric_keys:
                 vals = [sr["0.1"][g][k] for sr in seed_runs]
                 multi_seed[g][k] = {"mean": round(float(np.mean(vals)), 2), "std": round(float(np.std(vals)), 2)}
 
-        model_entry = {"alpha_sweep": agg_sweep, "multi_seed": multi_seed}
-
-        summary["models"][tag] = model_entry
-        print(f"\n[{tag}] (alpha=0.10, q_safe={model_entry['alpha_sweep']['0.1']['case118']['q_safe']:.4f})", flush=True)
+        summary["models"][tag] = {"alpha_sweep": agg_sweep, "multi_seed": multi_seed}
+        print(f"\n[{tag}] (seeds={len(seed_runs)}, alpha=0.10, q_safe={agg_sweep['0.1'][test_grids[0]]['q_safe']:.4f})", flush=True)
         for g in test_grids:
-            ev = model_entry["alpha_sweep"]["0.1"][g]
+            ev = agg_sweep["0.1"][g]
             print(
-                f"  {g:18s} | RawColl={ev['raw_top1_coll_pct']:5.1f}% RawMitig@3={ev['raw_topk_mitig_pct']:5.1f}% | "
-                f"ConfColl={ev['conf_top1_coll_pct']:5.1f}% ConfMitig@3={ev['conf_topk_mitig_pct']:5.1f}% | "
-                f"Abstain={ev['conf_abstain_pct']:5.1f}% | Latency={ev['latency_ms']:5.2f} ms",
+                f"  {g:18s} | Conf@1 Coll={ev['conf_top1_coll_pct']:5.1f}% Mitig@1={ev['conf_top1_mitig_pct']:5.1f}% "
+                f"Mitig@3={ev['conf_topk_mitig_pct']:5.1f}% | VerColl={ev['verified_coll_pct']:5.1f}% "
+                f"VerMitig={ev['verified_mitig_pct']:5.1f}% ({ev['verified_latency_ms']:6.1f} ms) | Abst={ev['conf_abstain_pct']:5.1f}%",
                 flush=True,
             )
 

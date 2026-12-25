@@ -31,6 +31,8 @@ GRID_TITLES = {
     "case_illinois200_n1": "case_illinois200 (N-1)",
 }
 MODEL_LABELS = {
+    "gine_graph": "GINE (GraphNorm)",
+    "gine_layer": "GINE (LayerNorm)",
     "lgat_layer": "LGAT (LayerNorm)",
     "lgat_graph": "LGAT (GraphNorm)",
     "lgat_layer_dconly": "LGAT (DC-only)",
@@ -38,6 +40,8 @@ MODEL_LABELS = {
     "mlp_layer": "MLP (LayerNorm)",
 }
 COLORS = {
+    "gine_graph": "#e6550d",
+    "gine_layer": "#fdae6b",
     "lgat_layer": "#1f77b4",
     "lgat_graph": "#ff7f0e",
     "gcn_layer": "#2ca02c",
@@ -49,7 +53,7 @@ COLORS = {
 def plot_risk_coverage(data: dict) -> None:
     alphas = ["0.05", "0.1", "0.15", "0.2"]
     alpha_vals = [float(a) for a in alphas]
-    models = ["lgat_layer", "lgat_graph", "gcn_layer", "mlp_layer"]
+    models = ["gine_graph", "lgat_graph", "lgat_layer", "gcn_layer", "mlp_layer"]
 
     fig, axes = plt.subplots(2, len(GRIDS), figsize=(4.3 * len(GRIDS), 7.2), sharex=True)
     for col, g in enumerate(GRIDS):
@@ -100,10 +104,11 @@ def plot_latency_vs_mitigation(data: dict) -> None:
             b = data["baselines"][g][bname]
             ax.scatter(max(b["latency_ms"], 0.5), b["mitig1_pct"], s=130, marker=marker, color=color, label=bname, zorder=4)
 
-        # Neural models at alpha=0.10 (ConfMitig@3)
-        for m in ["mlp_layer", "gcn_layer", "lgat_layer", "lgat_graph"]:
+        # Neural models at alpha=0.10: Ultra-Fast Top-1 & Screen-Then-Verify Top-3
+        for m in ["mlp_layer", "gcn_layer", "lgat_layer", "lgat_graph", "gine_graph"]:
             ev = data["models"][m]["alpha_sweep"]["0.1"][g]
-            ax.scatter(ev["latency_ms"], ev["conf_topk_mitig_pct"], s=110, marker="o", color=COLORS[m], label=MODEL_LABELS[m], zorder=5)
+            ax.scatter(ev["latency_ms"], ev["conf_top1_mitig_pct"], s=90, marker="o", color=COLORS[m], label=f"{MODEL_LABELS[m]} (@1)", zorder=5)
+            ax.scatter(ev["verified_latency_ms"], ev["verified_mitig_pct"], s=110, marker="s", edgecolor="black", color=COLORS[m], label=f"{MODEL_LABELS[m]} (Verified@3)", zorder=6)
 
         ax.set_xscale("log")
         ax.set_xlim(0.6, 40000)
@@ -160,12 +165,12 @@ def write_markdown_tables(data: dict) -> None:
             cells.append(f"{r['coll_pct']:.1f}% / {r['mitig1_pct']:.1f}% / {r['latency_ms']:.1f} ms")
         lines.append(f"| **{b}** | " + " | ".join(cells) + " |")
 
-    for m in ["lgat_layer", "lgat_graph", "lgat_layer_dconly", "gcn_layer", "mlp_layer"]:
+    for m in ["gine_graph", "gine_layer", "lgat_graph", "lgat_layer", "lgat_layer_dconly", "gcn_layer", "mlp_layer"]:
         cells = []
         for g in GRIDS:
             r = data["models"][m]["alpha_sweep"]["0.1"][g]
             cells.append(
-                f"{r['conf_top1_coll_pct']:.1f}% / {r['conf_topk_mitig_pct']:.1f}% / {r['latency_ms']:.2f} ms (Abst {r['conf_abstain_pct']:.1f}%)"
+                f"{r['conf_top1_coll_pct']:.1f}% / @1:{r['conf_top1_mitig_pct']:.1f}% / @3:{r['conf_topk_mitig_pct']:.1f}% / Ver:{r['verified_coll_pct']:.1f}% ({r['verified_latency_ms']:.0f}ms)"
             )
         lines.append(f"| `{m}` | " + " | ".join(cells) + " |")
 
@@ -185,7 +190,7 @@ def write_markdown_tables(data: dict) -> None:
     lines.append("\n## 3. Multi-Seed Mean $\\pm$ Std ($\\alpha = 0.10$, 3 Seeds)\n")
     lines.append("| Model | Seeds | " + " | ".join(f"{g} (ConfColl / ConfMitig@3)" for g in GRIDS) + " |")
     lines.append("| :--- | :---: | " + " | ".join(":---:" for _ in GRIDS) + " |")
-    for m in ["lgat_graph", "lgat_layer", "gcn_layer", "mlp_layer"]:
+    for m in ["gine_graph", "lgat_graph", "lgat_layer", "gcn_layer", "mlp_layer"]:
         ms = data["models"][m].get("multi_seed")
         if not ms:
             continue

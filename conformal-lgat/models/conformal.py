@@ -37,6 +37,28 @@ def calibrate_safety_threshold(
     return conformal_quantile(unsafe_scores, alpha=alpha)
 
 
+def calibrate_safety_threshold_scenario(
+    cal_graphs: list[dict],
+    cal_probs_nc: list[np.ndarray],
+    alpha: float = 0.10,
+) -> float:
+    """
+    Scenario-level Split Conformal calibration (exchangeable across independent faults):
+    For each calibration fault containing >=1 unsafe switch, record the maximum
+    predicted non-collapse probability among unsafe switches, then take the
+    (1 - alpha) finite-sample quantile across scenarios.
+    """
+    scenario_max = []
+    for g, p_nc in zip(cal_graphs, cal_probs_nc):
+        mask = g["eval_mask"].numpy()
+        y_nc = g["y_no_collapse"].numpy()[mask]
+        p_v = p_nc[mask]
+        unsafe = p_v[y_nc < 0.5]
+        if len(unsafe) > 0:
+            scenario_max.append(float(np.max(unsafe)))
+    return conformal_quantile(np.asarray(scenario_max, dtype=np.float64), alpha=alpha)
+
+
 def calibrate_coverage_threshold(
     p_mitig_cal: np.ndarray,
     y_mitig_cal: np.ndarray,
@@ -63,10 +85,12 @@ def evaluate_conformal_filter(
     top_k: int = 3,
 ) -> dict:
     """
-    Evaluate Top-K shortlist with vs. without Split Conformal Safety Filter.
+    Evaluate Top-1, Top-K, and Closed-Loop Screen-Then-Verify with Split Conformal Safety Filter.
     """
-    raw_coll, raw_mitig, raw_safe = 0, 0, 0
-    conf_coll, conf_mitig, conf_safe = 0, 0, 0
+    raw_coll, raw_mitig1, raw_mitig, raw_safe = 0, 0, 0, 0
+    conf_coll, conf_mitig1, conf_mitig, conf_safe = 0, 0, 0, 0
+    ver_coll, ver_mitig, ver_safe = 0, 0, 0
+    ver_calls_total = 0
     conf_admitted_total = 0
     conf_abstain = 0
     n_graphs = len(graphs)
@@ -90,38 +114,65 @@ def evaluate_conformal_filter(
         top1 = order[0]
         if y_nc[top1] < 0.5:
             raw_coll += 1
+        if y_m[top1] >= 0.5:
+            raw_mitig1 += 1
         topk = order[:top_k]
         if (y_m[topk] >= 0.5).any():
             raw_mitig += 1
         if (y_s[topk] >= 0.5).any():
             raw_safe += 1
 
-        # 2. Split Conformal Filtered Top-K (only admit if p_no_collapse > q_safe)
+        # 2. Split Conformal Filtered Top-1 / Top-K + Screen-Then-Verify
         admitted = [idx for idx in order if p_nc_v[idx] > q_safe]
         conf_admitted_total += len(admitted)
         if not admitted:
             conf_abstain += 1
-            # Abstain -> fall back to No-Action (collapsed iff base_collapsed)
             if g["base_collapsed"]:
                 conf_coll += 1
+                ver_coll += 1
         else:
             sel = admitted[:top_k]
             if y_nc[sel[0]] < 0.5:
                 conf_coll += 1
+            if y_m[sel[0]] >= 0.5:
+                conf_mitig1 += 1
             if (y_m[sel] >= 0.5).any():
                 conf_mitig += 1
             if (y_s[sel] >= 0.5).any():
                 conf_safe += 1
 
+            # Closed-Loop Screen-Then-Verify over `sel` (<= top_k candidates)
+            ver_calls_total += len(sel)
+            safe_cands = [idx for idx in sel if y_nc[idx] >= 0.5]
+            if not safe_cands:
+                # All shortlisted candidates collapsed under AC check -> fall back to No-Action
+                if g["base_collapsed"]:
+                    ver_coll += 1
+            else:
+                # Pick best verified-safe switch (prefer ac_safe > mitigated > no_collapse)
+                best_i = max(safe_cands, key=lambda idx: (y_s[idx], y_m[idx], y_nc[idx]))
+                if y_nc[best_i] < 0.5:
+                    ver_coll += 1
+                if y_m[best_i] >= 0.5:
+                    ver_mitig += 1
+                if y_s[best_i] >= 0.5:
+                    ver_safe += 1
+
     n = max(n_graphs, 1)
     return {
         "n_graphs": n_graphs,
         "raw_top1_coll_pct": 100.0 * raw_coll / n,
+        "raw_top1_mitig_pct": 100.0 * raw_mitig1 / n,
         "raw_topk_mitig_pct": 100.0 * raw_mitig / n,
         "raw_topk_safe_pct": 100.0 * raw_safe / n,
         "conf_top1_coll_pct": 100.0 * conf_coll / n,
+        "conf_top1_mitig_pct": 100.0 * conf_mitig1 / n,
         "conf_topk_mitig_pct": 100.0 * conf_mitig / n,
         "conf_topk_safe_pct": 100.0 * conf_safe / n,
+        "verified_coll_pct": 100.0 * ver_coll / n,
+        "verified_mitig_pct": 100.0 * ver_mitig / n,
+        "verified_safe_pct": 100.0 * ver_safe / n,
+        "avg_verified_calls": ver_calls_total / n,
         "conf_abstain_pct": 100.0 * conf_abstain / n,
         "avg_shortlist_size": conf_admitted_total / n,
     }

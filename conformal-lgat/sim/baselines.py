@@ -84,25 +84,24 @@ def score_cascade_result(res: CascadeResult) -> tuple:
     )
 
 
-def pick_dc_screening(base_net, fault_lines: list[int], cands: list[int]) -> int | None:
-    best_c, best_load = None, np.inf
+def rank_dc_screening(base_net, fault_lines: list[int], cands: list[int]) -> list[int]:
+    scored = []
     for c in cands:
         dc_load = run_dc_max_load(base_net, fault_lines + [c])
-        if dc_load < best_load:
-            best_load = dc_load
-            best_c = c
-    return best_c
+        scored.append((dc_load, c))
+    scored.sort(key=lambda x: x[0])
+    return [c for _, c in scored]
 
 
-def pick_lodf_heuristic(base_net, fault_lines: list[int], cands: list[int]) -> int | None:
+def pick_dc_screening(base_net, fault_lines: list[int], cands: list[int]) -> int | None:
+    ranked = rank_dc_screening(base_net, fault_lines, cands)
+    return ranked[0] if ranked else None
+
+
+def rank_lodf_heuristic(base_net, fault_lines: list[int], cands: list[int]) -> list[int]:
     """
     Analytical DC Line Outage Distribution Factor (LODF) heuristic:
-    1. Run post-fault DC power flow to identify the bottleneck line `m` and its flow `f_m`.
-    2. Using the DC susceptance matrix Bbus, compute the sensitivity of line `m` flow
-       to opening each candidate line `c`:
-           LODF_{m, c} = (b_m * a_m^T B^{-1} a_c) / (1 - b_c * a_c^T B^{-1} a_c)
-       Predicted post-switch flow on `m` is `f_m + LODF_{m, c} * f_c`.
-    3. Pick candidate `c` that minimizes `|f_m + LODF_{m, c} * f_c| / f_m_max`.
+    Ranks candidates by ascending predicted post-switch bottleneck flow |f_m + LODF_{m,c} * f_c|.
     """
     net = copy.deepcopy(base_net)
     for lid in fault_lines:
@@ -110,19 +109,19 @@ def pick_lodf_heuristic(base_net, fault_lines: list[int], cands: list[int]) -> i
     try:
         pp.rundcpp(net)
     except Exception:
-        return cands[0] if cands else None
+        return list(cands)
 
     active_mask = net.line["in_service"]
     loadings = net.res_line.loc[active_mask, "loading_percent"].dropna()
     if loadings.empty:
-        return cands[0] if cands else None
+        return list(cands)
 
     bottleneck_lid = int(loadings.idxmax())
 
     # Build DC susceptance matrix from pandapower internal _ppc
     ppc = net._ppc
     if ppc is None or "internal" not in ppc:
-        return cands[0] if cands else None
+        return list(cands)
 
     try:
         from pandapower.pypower.makeBdc import makeBdc
@@ -150,13 +149,14 @@ def pick_lodf_heuristic(base_net, fault_lines: list[int], cands: list[int]) -> i
         ptdf_m[keep] = x_red
 
         # Also solve for diagonal PTDFs of candidate lines
-        best_c, best_score = None, np.inf
+        scored = []
         for c in cands:
             c_row = int(line_lookup[c])
             f_bus = int(branch[c_row, 0].real)
             t_bus = int(branch[c_row, 1].real)
             x_pu = float(branch[c_row, 3].real)
             if abs(x_pu) < 1e-9:
+                scored.append((np.inf, c))
                 continue
             b_c = 1.0 / x_pu
 
@@ -170,19 +170,24 @@ def pick_lodf_heuristic(base_net, fault_lines: list[int], cands: list[int]) -> i
             ptdf_cc = b_c * (theta[f_bus] - theta[t_bus])
             denom = 1.0 - ptdf_cc
             if abs(denom) < 1e-3:
+                scored.append((np.inf, c))
                 continue  # Opening c would island or nearly split the DC graph
 
             ptdf_mc = ptdf_m[f_bus] - ptdf_m[t_bus]
             lodf_mc = ptdf_mc / denom
             f_c = float(net.res_line.at[c, "p_from_mw"])
             pred_f_m = abs(f_m + lodf_mc * f_c)
-            if pred_f_m < best_score:
-                best_score = pred_f_m
-                best_c = c
+            scored.append((pred_f_m, c))
 
-        return best_c if best_c is not None else (cands[0] if cands else None)
+        scored.sort(key=lambda x: x[0])
+        return [c for _, c in scored]
     except Exception:
-        return cands[0] if cands else None
+        return list(cands)
+
+
+def pick_lodf_heuristic(base_net, fault_lines: list[int], cands: list[int]) -> int | None:
+    ranked = rank_lodf_heuristic(base_net, fault_lines, cands)
+    return ranked[0] if ranked else None
 
 
 def evaluate_policy(

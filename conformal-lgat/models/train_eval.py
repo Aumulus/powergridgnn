@@ -27,8 +27,8 @@ if str(PROJECT_DIR) not in sys.path:
     sys.path.insert(0, str(PROJECT_DIR))
 
 from data.line_graph import AC_ONLY_FEATURE_INDICES
-from models.architectures import LineGraphGAT, LineGraphGCN, PerLineMLP
-from models.conformal import calibrate_safety_threshold, evaluate_conformal_filter
+from models.architectures import LineGraphGAT, LineGraphGCN, LineGraphGINE, PerLineMLP
+from models.conformal import calibrate_safety_threshold_scenario, evaluate_conformal_filter
 
 
 def to_pyg_data(sample: dict, dc_only: bool = False) -> Data:
@@ -83,6 +83,8 @@ def predict_graphs(model: nn.Module, raw_samples: list[dict], device: torch.devi
 def build_model(name: str, norm_type: str = "layer") -> nn.Module:
     if name == "lgat":
         return LineGraphGAT(in_dim=25, edge_dim=5, hidden_dim=128, num_layers=3, heads=4, norm_type=norm_type)
+    if name == "gine":
+        return LineGraphGINE(in_dim=25, edge_dim=5, hidden_dim=128, num_layers=3, norm_type=norm_type)
     if name == "gcn":
         return LineGraphGCN(in_dim=25, hidden_dim=128, num_layers=3)
     if name == "mlp":
@@ -92,7 +94,7 @@ def build_model(name: str, norm_type: str = "layer") -> nn.Module:
 
 def main() -> None:
     parser = argparse.ArgumentParser()
-    parser.add_argument("--model", choices=["lgat", "gcn", "mlp"], default="lgat")
+    parser.add_argument("--model", choices=["lgat", "gine", "gcn", "mlp"], default="lgat")
     parser.add_argument("--norm", choices=["layer", "graph"], default="layer")
     parser.add_argument("--dc-only", action="store_true")
     parser.add_argument("--epochs", type=int, default=35)
@@ -159,11 +161,9 @@ def main() -> None:
 
     model.load_state_dict(torch.load(ckpt_path, weights_only=True))
 
-    # Calibrate Split Conformal safety threshold on D_cal (30/39-bus)
+    # Calibrate scenario-level Split Conformal safety threshold on D_cal (30/39-bus)
     cal_p_nc, _ = predict_graphs(model, cal_raw, device, dc_only=args.dc_only)
-    p_flat = np.concatenate([p[g["eval_mask"].numpy()] for p, g in zip(cal_p_nc, cal_raw)])
-    y_flat = np.concatenate([g["y_no_collapse"].numpy()[g["eval_mask"].numpy()] for g in cal_raw])
-    q_safe = calibrate_safety_threshold(p_flat, y_flat, alpha=args.alpha)
+    q_safe = calibrate_safety_threshold_scenario(cal_raw, cal_p_nc, alpha=args.alpha)
     print(f"\n[{tag}] Split Conformal q_safe (alpha={args.alpha:.2f}): {q_safe:.4f}", flush=True)
 
     # Zero-shot evaluation on unseen test grids
