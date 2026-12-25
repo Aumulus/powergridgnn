@@ -1,47 +1,43 @@
 # powergridgnn (`conformal-lgat`)
 
-Zero-shot defensive line switching for AC cascading blackout mitigation using a **Line-Graph Attention Network (`LineGraphGAT`)** with **Split Conformal Prediction** risk control.
+Zero-shot defensive transmission line switching for AC cascading-blackout mitigation using a **Conformal Line-Graph Neural Network** (`LineGraphGINE` / `LineGraphGAT`) with **scenario-level Split Conformal Prediction** and closed-loop AC verification (**Screen-Then-Verify**).
+
+📄 **Paper:** [LaTeX Source](conformal-lgat/paper/main.tex) | [Compiled PDF](conformal-lgat/paper/main.pdf) *(upload from Overleaf)*
 
 ## Overview
 
-Given a post-fault power grid operating point, we construct the **Line Graph** $L(G)$ where transmission lines/transformers are nodes (25 AC + topological features) and shared buses are edges (5 bus voltage/reactive-reserve features). A multi-task GNN predicts per-line switching safety (`no_collapse`), blackout mitigation (`mitigated`), load-shedding reduction (`delta_shed`), and voltage margin (`v_margin`). A **Split Conformal Safety Filter** calibrated on 30/39-bus grids controls the false-safe rate at level $\alpha$ on unseen 89-, 118-, and 200-bus grids.
+Given a post-fault power grid operating point, we construct the **Line Graph** $L(G)$ where candidate switchable lines/transformers are nodes ($25$ AC + topological features) and shared substations are edges ($5$ bus voltage/reactive-reserve features). A multi-task GNN predicts per-line switching safety (`no_collapse`), blackout mitigation (`mitigated`), load-shedding reduction (`delta_shed`), and voltage margin (`v_margin`). A **scenario-level Split Conformal Safety Filter** calibrated on $30/39$-bus grids controls false-safe risk at level $\alpha$ on $600$ unseen test scenarios ($150$ each on `case89pegase`, `case118`, `case_illinois200` N-2, and `case_illinois200` N-1).
 
-### Key Results ($\alpha = 0.10$, Zero-Shot Transfer)
+### Key Results ($\alpha = 0.10$, $N = 150$ per Unseen Grid, 3-Seed Mean)
 
-- **Speedup:** **1.0–6.8 ms/fault** neural inference (~180× faster than DC-Screening at ~1.2 s/fault, ~5–6× faster than LODF at ~38 ms/fault, and ~650–2,600× faster than Exhaustive AC-Oracle at 4.2–17.8 s/fault).
-- **Generalization:** Scaling the training pool from 240 to 800 scenarios improved `lgat_graph` validation loss (`0.8875` $\rightarrow$ `0.8500`), raised `case89pegase` `ConfMitig@3` to **15.0%** (0.0% abstention), and halved `case118` collapse to **12.5%** (`20.0%` `ConfMitig@3`).
-- **Safety Gate (`case_illinois200`):** On severe N-2 faults where even AC-Oracle mitigates only 2.5% of cases, Random/LODF/DC-Screening increase collapse to 47.5%–48.5% (vs. 37.5% No-Action), whereas `lgat_layer`'s conformal filter abstains 72.5%–100.0% depending on $\alpha$.
+- **Ultra-Fast Neural Top-1 (~6 ms):** `gine_graph` (`LineGraphGINE` + `GraphNorm` + input skip) outperforms both `DC-Screening` and `LODF` on `case118` at **Top-1 (`20.2%` vs. `20.0%` / `12.7%`)** and **Top-3 (`37.6%` vs. `30.0%` / `31.3%`)** in **`6.0 ms/fault`** (**500× faster** than `DC-Screening` at `3.0 s/fault`).
+- **Closed-Loop Screen-Then-Verify (0% Excess Collapse):** Verifying at most $K=3$ conformally admitted switches in parallel AC power flow drives collapse **at or below No-Action on all 4 unseen grids** — cutting `case118` collapse from **`13.3%` (No-Action) to `5.8%`** in **`1.36 s`** (**33× faster** than exhaustive `AC-Oracle` at `44.9 s`), and **`25.1%` vs. `26.0%`** on `case89pegase` in `399 ms`.
+- **Unmitigable 200-Bus Stress Test (`case_illinois200`):** Where even `AC-Oracle` mitigates only `0.7%–1.3%` of faults and `DC-Screening`/`LODF` worsen collapse to `47.3%–58.7%`, scenario-level conformal abstention (`46.7%–100%` depending on backbone and $\alpha$) skips unnecessary AC checks and matches No-Action (`37.3%` N-2, `30.0%` N-1).
 
-Full tables and figures:
-- [Benchmark Tables](conformal-lgat/notebooks/benchmark_tables.md)
-- [Risk–Coverage Sweep](conformal-lgat/notebooks/figures/risk_coverage_sweep.png)
-- [Latency vs. Mitigation](conformal-lgat/notebooks/figures/latency_vs_mitigation.png)
-- [AC+Topo vs. DC-Only Ablation](conformal-lgat/notebooks/figures/ac_vs_dc_ablation.png)
+### Figures & Tables
+
+- [Full Benchmark Tables](conformal-lgat/notebooks/benchmark_tables.md)
+
+![Latency vs. Cascade Mitigation](conformal-lgat/notebooks/figures/latency_vs_mitigation.png)
+![Split Conformal Risk-Coverage Sweep](conformal-lgat/notebooks/figures/risk_coverage_sweep.png)
+![AC+Topo vs. DC-Only Ablation](conformal-lgat/notebooks/figures/ac_vs_dc_ablation.png)
 
 ## Offloading Compute to Google Colab
 
 This repo offloads dataset generation and GPU training to Google Colab via `google-colab-cli` (`colab`) and [conformal-lgat/colab_offload.py](conformal-lgat/colab_offload.py).
 
-### One-Time Sign-In
-
-```powershell
-colab sessions
-```
-
-### Workflow
-
 ```powershell
 # 1. Start a Colab GPU runtime and install dependencies
 python conformal-lgat/colab_offload.py up --gpu T4
 
-# 2. Generate datasets (e.g. 400 train-pool per grid, 40 zero-shot test per grid)
-python conformal-lgat/colab_offload.py run data/generate_dataset.py --n-train-per-grid 400 --n-test-per-grid 40
+# 2. Generate datasets (400 train-pool per grid, 150 physics-guided test per grid)
+python conformal-lgat/colab_offload.py run data/generate_dataset.py --n-train-per-grid 400 --n-test-per-grid 150
 
 # 3. Train & evaluate models
+python conformal-lgat/colab_offload.py run models/train_eval.py --model gine --norm graph --epochs 40
 python conformal-lgat/colab_offload.py run models/train_eval.py --model lgat --norm graph --epochs 40
-python conformal-lgat/colab_offload.py run models/train_eval.py --model lgat --norm layer --epochs 40
 
-# 4. Run unified non-AI vs. AI benchmark & conformal alpha-sweep
+# 4. Run unified benchmark (@1/@3, scenario-level conformal sweep, Screen-Then-Verify)
 python conformal-lgat/colab_offload.py run models/benchmark_all.py
 
 # 5. Stop the Colab runtime when finished
