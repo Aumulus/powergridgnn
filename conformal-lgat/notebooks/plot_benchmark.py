@@ -112,8 +112,8 @@ def plot_latency_vs_mitigation(data: dict) -> None:
             ax.scatter(ev["verified_latency_ms"], ev["verified_mitig_pct"], s=110, marker="s", edgecolor="black", color=COLORS[m], label=f"{MODEL_LABELS[m]} (Verified@3)", zorder=6)
 
         ax.set_xscale("log")
-        ax.set_xlim(0.6, 40000)
-        ax.set_ylim(-3, 78)
+        ax.set_xlim(0.6, 80000)
+        ax.set_ylim(-5, 88)
         ax.set_title(GRID_TITLES[g], fontsize=11, fontweight="bold")
         ax.set_xlabel("Inference / Screening Latency (ms / fault, log scale)")
         ax.grid(True, which="both", alpha=0.25)
