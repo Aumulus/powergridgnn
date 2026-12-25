@@ -119,7 +119,7 @@ def plot_latency_vs_mitigation(data: dict) -> None:
         ax.grid(True, which="both", alpha=0.25)
 
     axes[0].set_ylabel("Mitigation Rate (%)\n(@1 and Verified@3)")
-    axes[1].legend(fontsize=8.5, loc="upper left")
+    axes[0].legend(fontsize=7.8, loc="upper left", ncol=2)
     fig.suptitle("Latency vs. Cascade Mitigation (Zero-Shot Transfer)", fontsize=13, fontweight="bold")
     fig.tight_layout()
     fig.savefig(FIG_DIR / "latency_vs_mitigation.png", dpi=200)

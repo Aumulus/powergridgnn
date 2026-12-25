@@ -30,7 +30,7 @@
 \maketitle
 
 \begin{abstract}
-We introduce a Conformal Line-Graph framework (\texttt{conformal-lgat}) for real-time defensive transmission line switching under AC cascading-blackout physics that couples a scale-invariant Line-Graph Neural Network with scenario-level Split Conformal Prediction and closed-loop AC verification (\emph{Screen-Then-Verify}). Unlike bus-branch surrogates or linearized DC-OPF controllers, our formulation transforms the post-fault grid into its AC-enriched Line Graph $L(G)$, where every candidate switchable branch is a node ($25$ AC and topological features) and shared substations form edges ($5$ voltage and reactive-reserve features). Trained exclusively on small $30$- and $39$-bus grids, our framework transfers zero-shot to $150$-scenario unseen test splits on $89$-, $118$-, and $200$-bus grids across both $N-1$ and $N-2$ contingencies. Evaluated apples-to-apples against classical baselines, our edge-conditioned \texttt{gine\_graph} (\texttt{LineGraphGINE} with \texttt{GraphNorm}) outperforms DC-Screening and LODF on \texttt{case118} at both Top-$1$ ($20.2\%$ vs.\ $20.0\%$ / $12.7\%$) and Top-$3$ ($37.6\%$ vs.\ $30.0\%$ / $31.3\%$) while running in $6.0\text{ ms}$ ($500\times$ faster than DC-Screening). Paired with scenario-level conformal abstention and parallel AC verification on at most $3$ shortlisted candidates, \emph{Screen-Then-Verify} achieves strictly $0\%$ excess collapse across all four unseen grids---cutting \texttt{case118} collapse from $13.3\%$ (No-Action) to $5.8\%$ in $1.36\text{ s}$ ($33\times$ faster than exhaustive AC simulation) and abstaining up to $100\%$ on unmitigable $200$-bus faults.
+We introduce a Conformal Line-Graph framework (\texttt{conformal-lgat}) for real-time defensive transmission line switching under AC cascading-blackout physics that couples a scale-invariant Line-Graph Neural Network with scenario-level Split Conformal Prediction and closed-loop AC verification (\emph{Screen-Then-Verify}). Unlike bus-branch surrogates or linearized DC-OPF controllers, our formulation transforms the post-fault grid into its AC-enriched Line Graph $L(G)$, where every candidate switchable branch is a node ($25$ AC and topological features) and shared substations form edges ($5$ voltage and reactive-reserve features). Trained exclusively on small $30$- and $39$-bus grids, our framework transfers zero-shot to $150$-scenario unseen test splits on $89$-, $118$-, and $200$-bus grids across both $N-1$ and $N-2$ contingencies. Evaluated apples-to-apples against classical baselines, our edge-conditioned \texttt{gine\_graph} (\texttt{LineGraphGINE} with \texttt{GraphNorm}) outperforms DC-Screening and LODF on \texttt{case118} at both Top-$1$ ($20.2\%$ vs.\ $20.0\%$ / $12.7\%$) and Top-$3$ ($37.6\%$ vs.\ $30.0\%$ / $31.3\%$) while running in $6.0\text{ ms}$ ($500\times$ faster than DC-Screening). Paired with scenario-level conformal abstention and parallel AC verification on at most $3$ shortlisted candidates, \emph{Screen-Then-Verify} achieves strictly $0\%$ excess collapse across all four unseen grids---cutting \texttt{case118} collapse from $13.3\%$ (No-Action) to $5.8\%$ in $1.36\text{ s}$ ($33\times$ faster than exhaustive AC simulation) and abstaining up to $71.8\%$ (\texttt{gine\_graph}) and $100\%$ (\texttt{LayerNorm} backbones) on unmitigable $200$-bus faults.
 \end{abstract}
 
 \tableofcontents
@@ -216,7 +216,7 @@ AC-Oracle & 22.7 / 35.3 / 35.3 (18.2 s) & 0.0 / 80.0 / 80.0 (44.9 s) & 35.3 / 1.
 \texttt{mlp\_layer} (Ver@3) & 26.0 / 0.0 / 0.0 (59 ms) & 10.4 / 12.4 / 18.4 (889 ms) & \textbf{37.3} / 0.0 / 0.0 (60 ms) & \textbf{30.0} / 0.0 / 0.0 (36 ms) \\
 \bottomrule
 \end{tabular}
-\caption{Apples-to-Apples Zero-Shot Benchmark ($N=150$ per grid, $\alpha=0.10$, 3-seed mean). \texttt{(Conf)} rows report unverified conformal Top-1 collapse, conformal $@1$/$@3$ mitigation, and neural screening latency; \texttt{(Ver@3)} rows report verified collapse and end-to-end latency (neural screening plus parallel AC verification).}
+\caption{Apples-to-Apples Zero-Shot Benchmark ($N=150$ per grid, $\alpha=0.10$, 3-seed mean). \texttt{(Conf)} rows report unverified conformal Top-1 collapse, conformal $@1$/$@3$ mitigation, and neural screening latency; \texttt{(Ver@3)} rows report verified collapse and end-to-end latency (neural screening plus parallel AC verification; \texttt{gcn\_layer} and \texttt{mlp\_layer} report unverified conformal $@1$ mitigation in the same row).}
 \label{tab:main_results}
 \end{table}
 
@@ -254,7 +254,7 @@ Figure~\ref{fig:risk_cov} and Table~\ref{tab:alpha_sweep} evaluate scenario-leve
 \setlength{\tabcolsep}{3pt}
 \begin{tabular}{@{}lccccc@{}}
 \toprule
-\textbf{Model} & $\alpha$ & $q_{\mathrm{safe}}$ & \textbf{case89pegase} & \textbf{case118} & \textbf{illinois200 (N-2 / N-1)} \\
+\textbf{Model} & $\alpha$ & $q_{\mathrm{safe}}$ & \textbf{case89pegase (N-2)} & \textbf{case118 (N-1)} & \textbf{illinois200 (N-2 / N-1)} \\
  & & & ConfColl / VerColl / Abst & ConfColl / VerColl / Abst & VerColl (Abst) / VerColl (Abst) \\
 \midrule
 \texttt{gine\_graph} & 0.05 & 0.9802 & 28.2\% / 25.3\% / 61.3\% & 16.9\% / 8.2\% / 22.2\% & 37.3\% (71.8\%) / 30.0\% (60.0\%) \\
