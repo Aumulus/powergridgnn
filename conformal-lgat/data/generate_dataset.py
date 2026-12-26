@@ -38,6 +38,12 @@ from sim.cascade import CascadeResult, simulate_ac_cascade
 from sim.grids import V_MIN, check_ac_health, load_grid
 
 GRID_REGIMES = {
+    "case24_ieee_rts": {
+        "role": "train_pool",
+        "scale_range": (0.90, 1.04),
+        "jitter": 0.15,
+        "fault_mode": "N-1",
+    },
     "case_ieee30": {
         "role": "train_pool",
         "scale_range": (0.92, 1.05),
@@ -344,7 +350,7 @@ def main() -> None:
     shard_dir = None if args.smoke else (out_dir / "shards")
 
     # 1. Generate requested grids individually and save per-grid .pt
-    grid_order = ["case_ieee30", "case39", "case89pegase", "case118", "case_illinois200", "case_illinois200_n1"]
+    grid_order = ["case24_ieee_rts", "case_ieee30", "case39", "case89pegase", "case118", "case_illinois200", "case_illinois200_n1"]
     if not args.merge_only:
         for idx, case_name in enumerate(grid_order):
             if case_name not in selected:
@@ -368,7 +374,7 @@ def main() -> None:
 
     # 2. Merge train_pool grids into train.pt / val.pt / cal.pt if present
     train_all, val_all, cal_all = [], [], []
-    for idx, case_name in enumerate(["case_ieee30", "case39"]):
+    for idx, case_name in enumerate(["case24_ieee_rts", "case_ieee30", "case39"]):
         pool_path = out_dir / f"pool_{case_name}.pt"
         if not pool_path.exists():
             continue

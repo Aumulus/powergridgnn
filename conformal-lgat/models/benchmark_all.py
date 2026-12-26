@@ -31,6 +31,30 @@ from sim.baselines import rank_dc_screening, rank_lodf_heuristic
 from sim.cascade import simulate_ac_cascade
 
 
+def paired_bootstrap_and_mcnemar(a: list[int], b: list[int], n_boot: int = 2000, seed: int = 42) -> dict:
+    """Paired bootstrap 95% CI on (a - b) in percentage points + exact McNemar two-sided p-value."""
+    from math import comb
+    arr_a = np.asarray(a, dtype=np.int64)
+    arr_b = np.asarray(b, dtype=np.int64)
+    diff = (arr_a - arr_b).astype(np.float64) * 100.0
+    rng = np.random.default_rng(seed)
+    boot_means = rng.choice(diff, size=(n_boot, len(diff)), replace=True).mean(axis=1)
+    n01 = int(((arr_a == 0) & (arr_b == 1)).sum())
+    n10 = int(((arr_a == 1) & (arr_b == 0)).sum())
+    m = n01 + n10
+    if m == 0:
+        p_val = 1.0
+    else:
+        k = min(n01, n10)
+        p_val = min(1.0, 2.0 * sum(comb(m, i) for i in range(k + 1)) * (0.5 ** m))
+    return {
+        "diff_pp": round(float(diff.mean()), 2),
+        "ci95_pp": [round(float(np.percentile(boot_means, 2.5)), 2), round(float(np.percentile(boot_means, 97.5)), 2)],
+        "mcnemar_p": round(float(p_val), 6),
+        "n_discordant": [n10, n01],
+    }
+
+
 def bootstrap_ci(binary_outcomes: list[int], n_boot: int = 1000, seed: int = 42) -> list[float]:
     """Return [low_pct, high_pct] 95% bootstrap confidence interval for a 0/1 indicator list."""
     arr = np.asarray(binary_outcomes, dtype=np.float64)
@@ -175,10 +199,12 @@ def eval_non_ai_baselines(case_name: str, samples: list[dict], seed: int = 42) -
         "DC-Screening": {
             "coll_pct": 100.0 * float(np.mean(dc_coll)),
             "coll_ci95": bootstrap_ci(dc_coll),
+            "coll_vec": dc_coll,
             "mitig1_pct": 100.0 * float(np.mean(dc_mitig1)),
             "mitig1_ci95": bootstrap_ci(dc_mitig1),
             "mitig3_pct": 100.0 * float(np.mean(dc_mitig3)),
             "mitig3_ci95": bootstrap_ci(dc_mitig3),
+            "mitig3_vec": dc_mitig3,
             "ac_safe_pct": 100.0 * float(np.mean(dc_safe1)),
             "latency_ms": float(np.mean(dc_times)) if dc_times else 0.0,
         },
@@ -237,6 +263,7 @@ def main() -> None:
         ("lgat_graph", "lgat", "graph", False),
         ("gine_layer", "gine", "layer", False),
         ("gine_graph", "gine", "graph", False),
+        ("gine_graph_dconly", "gine", "graph", True),
         ("lgat_layer_dconly", "lgat", "layer", True),
         ("gcn_layer", "gcn", "layer", False),
         ("mlp_layer", "mlp", "layer", False),
@@ -315,6 +342,38 @@ def main() -> None:
                 f"VerMitig={ev['verified_mitig_pct']:5.1f}% ({ev['verified_latency_ms']:6.1f} ms) | Abst={ev['conf_abstain_pct']:5.1f}%",
                 flush=True,
             )
+
+    # 3. Paired statistical comparison: gine_graph (seed 42) vs. DC-Screening at alpha=0.10
+    if (ckpt_dir / "gine_graph.pt").exists():
+        gine_m = build_model("gine", norm_type="graph").to(device)
+        gine_m.load_state_dict(torch.load(ckpt_dir / "gine_graph.pt", map_location=device, weights_only=True))
+        cal_p_nc, _ = predict_graphs(gine_m, cal_raw, device, dc_only=False)
+        q_s = calibrate_safety_threshold_scenario(cal_raw, cal_p_nc, alpha=0.10)
+        paired_stats = {}
+        for g in test_grids:
+            p_nc_l, p_m_l = predict_graphs(gine_m, test_data[g], device, dc_only=False)
+            g_ver_coll, g_conf_m3 = [], []
+            for s, p_nc, p_m in zip(test_data[g], p_nc_l, p_m_l):
+                mask = s["eval_mask"].numpy()
+                y_nc, y_m, y_s = s["y_no_collapse"].numpy()[mask], s["y_mitigated"].numpy()[mask], s["y_ac_safe"].numpy()[mask]
+                order = np.argsort(-(p_m[mask] * p_nc[mask]))
+                admitted = [idx for idx in order if p_nc[mask][idx] > q_s]
+                if not admitted:
+                    g_ver_coll.append(int(s["base_collapsed"]))
+                    g_conf_m3.append(0)
+                else:
+                    sel = admitted[:3]
+                    g_conf_m3.append(int((y_m[sel] >= 0.5).any()))
+                    safe = [idx for idx in sel if y_nc[idx] >= 0.5]
+                    g_ver_coll.append(int(s["base_collapsed"]) if not safe else 0)
+            paired_stats[g] = {
+                "ver_coll_vs_dc": paired_bootstrap_and_mcnemar(g_ver_coll, summary["baselines"][g]["DC-Screening"]["coll_vec"]),
+                "conf_m3_vs_dc": paired_bootstrap_and_mcnemar(g_conf_m3, summary["baselines"][g]["DC-Screening"]["mitig3_vec"]),
+            }
+        summary["paired_vs_dc"] = paired_stats
+        for g in test_grids:
+            summary["baselines"][g]["DC-Screening"].pop("coll_vec", None)
+            summary["baselines"][g]["DC-Screening"].pop("mitig3_vec", None)
 
     out_path = ckpt_dir / "benchmark_summary.json"
     with open(out_path, "w", encoding="utf-8") as f:

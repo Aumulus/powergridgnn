@@ -30,7 +30,7 @@
 \maketitle
 
 \begin{abstract}
-We present an exploratory, simulation-based proof of concept (\texttt{conformal-lgat}) for defensive transmission line switching under steady-state AC cascading-blackout models, integrating a Line-Graph Neural Network with scenario-level Split Conformal screening and closed-loop AC verification (\emph{Screen-Then-Verify}). Rather than predicting bus-level states on bus-branch graphs, our formulation maps the post-fault grid to its AC-enriched Line Graph $L(G)$, where candidate switchable branches are nodes ($25$ AC and topological features) and shared substations form edges ($5$ voltage and reactive-reserve features). Trained exclusively on two small grids ($30$- and $39$-bus), our models are evaluated zero-shot across three distinct unseen topologies ($89$-, $118$-, and $200$-bus) spanning four test splits ($N=150$ scenarios each). On \texttt{case118} ($N-1$), our edge-conditioned \texttt{gine\_graph} (\texttt{LineGraphGINE} with \texttt{GraphNorm}) matches DC-Screening at Top-$1$ mitigation ($20.2\%$ vs.\ $20.0\%$) and improves Top-$3$ shortlist mitigation ($37.6\%$ vs.\ $30.0\%$) at $6.0\text{ ms}$ neural screening latency ($500\times$ faster than DC-Screening). When paired with parallel AC verification of at most $3$ conformally admitted candidates, \emph{Screen-Then-Verify} achieves zero observed excess collapse relative to No-Action across all four simulated splits---reducing \texttt{case118} collapse from $13.3\%$ to $5.8\%$ in $1.36\text{ s}$ ($33\times$ faster than exhaustive AC simulation) while abstaining up to $71.8\%$ (\texttt{gine\_graph}) and $100\%$ (\texttt{LayerNorm} backbones) on unmitigable $200$-bus faults. We explicitly separate procedural AC verification from learned predictive reliability and discuss key limitations of steady-state simulation and cross-topology transfer.
+We present an exploratory, simulation-based proof of concept (\texttt{conformal-lgat}) for defensive transmission line switching under steady-state AC cascading-blackout models, integrating a Line-Graph Neural Network with scenario-level Split Conformal screening and closed-loop AC verification (\emph{Screen-Then-Verify}). Rather than predicting bus-level states on bus-branch graphs, our formulation maps the post-fault grid to its AC-enriched Line Graph $L(G)$, where candidate switchable branches are nodes ($25$ AC and topological features) and shared substations form edges ($5$ voltage and reactive-reserve features). Trained exclusively on three small grids ($24$-, $30$-, and $39$-bus), our models are evaluated zero-shot across three distinct unseen topologies ($89$-, $118$-, and $200$-bus) spanning four test splits ($N=150$ scenarios each). On \texttt{case118} ($N-1$), our edge-conditioned \texttt{gine\_graph} (\texttt{LineGraphGINE} with \texttt{GraphNorm}) achieves $19.1\%$ Top-$1$ and $38.0\%$ Top-$3$ mitigation (vs.\ $18.0\%$ and $30.7\%$ for DC-Screening) at $4.2\text{ ms}$ neural screening latency ($600\times$ faster than DC-Screening). When paired with parallel AC verification of at most $3$ conformally admitted candidates, \emph{Screen-Then-Verify} achieves zero observed excess collapse relative to No-Action across all four simulated splits---reducing \texttt{case118} collapse from $13.3\%$ to $6.4\%$ in $1.03\text{ s}$ ($31\times$ faster than exhaustive AC simulation, McNemar $p = 10^{-5}$ vs.\ DC-Screening) while abstaining up to $81.8\%$ (\texttt{gine\_graph}) and $97.8\%$ (\texttt{lgat\_graph}) on unmitigable $200$-bus faults. We explicitly separate procedural AC verification from learned predictive reliability and discuss key limitations of steady-state simulation and cross-topology transfer.
 \end{abstract}
 
 \tableofcontents
@@ -44,7 +44,7 @@ Recent literature has explored Graph Neural Networks (GNNs) for power-system sec
 This paper investigates an application-specific integration of established graph learning, statistical screening, and simulation-based verification, framed as a \textbf{Conformal Line-Graph Framework} with two operating modes: \emph{Ultra-Fast Neural Top-1} ($\sim 6\text{ ms}$ screening) and \emph{Verified Conformal Top-3} (\emph{Screen-Then-Verify}). Our contributions are:
 \begin{enumerate}[label=(\roman*)]
     \item \textbf{Action-centric Line Graph $L(G)$:} Every node in $L(G)$ directly represents a candidate switchable transmission line enriched with $25$ AC-physics and topological features, while shared-bus edges carry $5$ voltage and reactive-reserve features.
-    \item \textbf{Scenario-level Split Conformal screening:} By calibrating $q_{\mathrm{safe}}(\alpha)$ over per-scenario maximum unsafe probabilities across independent calibration faults, our finite-sample false-safe bound satisfies exchangeability on the calibration distribution without correlated switch pooling.
+    \item \textbf{Scenario-level Split Conformal screening:} By calibrating $q_{\mathrm{safe}}(\alpha)$ over per-scenario maximum unsafe probabilities across $180$ independent calibration faults ($24/30/39$-bus), our finite-sample false-safe bound satisfies exchangeability on the calibration distribution without correlated switch pooling.
     \item \textbf{Multi-grid simulation benchmark ($N=150$ per split):} Using a physics-guided candidate filter (hop-to-fault and thermal loading), we evaluate $600$ test contingencies across three distinct unseen topologies ($89$-, $118$-, and $200$-bus) at both $@1$ and $@3$ with $3$-seed stability.
     \item \textbf{Closed-Loop Screen-Then-Verify:} Verifying at most $3$ conformally admitted switches in parallel AC power flow enforces non-degradation relative to No-Action within the simulator while skipping AC solver calls whenever the conformal gate abstains.
 \end{enumerate}
@@ -167,13 +167,13 @@ For large $118$- and $200$-bus grids with hundreds of lines, random candidate su
 \subsection{Summary Algorithm}
 
 \begin{enumerate}
-    \item \textbf{Dataset Generation:} Generate $400$ scenarios each for \texttt{case\_ieee30} and \texttt{case39} ($800$ train-pool graphs) and $150$ scenarios each for four test splits across three distinct unseen topologies: \texttt{case89pegase} ($N-2$), \texttt{case118} ($N-1$), \texttt{case\_illinois200} ($N-2$), and \texttt{case\_illinois200\_n1} ($N-1$):
+    \item \textbf{Dataset Generation:} Generate $400$ scenarios each for \texttt{case24\_ieee\_rts}, \texttt{case\_ieee30}, and \texttt{case39} ($1{,}200$ train-pool graphs) and $150$ scenarios each for four test splits across three distinct unseen topologies: \texttt{case89pegase} ($N-2$), \texttt{case118} ($N-1$), \texttt{case\_illinois200} ($N-2$), and \texttt{case\_illinois200\_n1} ($N-1$):
     \begin{enumerate}
         \item Sample an AC-healthy operating point and an unsafe connected fault $F$.
         \item Build $L(G)$ with $25$ node features and $5$ shared-bus edge features.
         \item Select the top $30$ physics-guided switches $c \in \mathcal{E}_{\mathrm{conn}}(F)$ and simulate steady-state AC cascades.
     \end{enumerate}
-    \item \textbf{Training \& Scenario-Level Calibration:} Split the $800$ train-pool graphs into $560$ train, $120$ validation, and $120$ calibration graphs. Train each architecture for $40$ epochs with AdamW ($\mathrm{lr}=10^{-3}$) across $3$ seeds ($42, 43, 44$). Compute $q_{\mathrm{safe}}(\alpha)$ via \eqref{eq:scenario_max}--\eqref{eq:q_safe}.
+    \item \textbf{Training \& Scenario-Level Calibration:} Split the $1{,}200$ train-pool graphs into $840$ train, $180$ validation, and $180$ calibration graphs. Train each architecture for $40$ epochs with AdamW ($\mathrm{lr}=10^{-3}$) across $3$ seeds ($42, 43, 44$). Compute $q_{\mathrm{safe}}(\alpha)$ via \eqref{eq:scenario_max}--\eqref{eq:q_safe}.
     \item \textbf{Screen-Then-Verify Inference:} On a test fault, run one forward pass ($\sim 5\text{--}10\text{ ms}$) and filter by \eqref{eq:admitted}. If $\mathcal{A}(\alpha) = \emptyset$, abstain ($0\text{ ms}$ AC time); otherwise, verify the top $\le 3$ candidates in parallel AC power flow and execute the best safe switch (or No-Action if none pass).
 \end{enumerate}
 
@@ -181,7 +181,7 @@ For large $118$- and $200$-bus grids with hundreds of lines, random candidate su
 
 \subsection{Experimental Setup and Baselines}
 
-We evaluate on $600$ held-out test scenarios ($18{,}000$ nested candidate evaluations) across three distinct unseen topologies: $150$ scenarios each on \texttt{case89pegase} ($N-2$, $2.36\%$ mitigated), \texttt{case118} ($N-1$, $16.60\%$ mitigated), \texttt{case\_illinois200} ($N-2$, $0.04\%$ mitigated), and \texttt{case\_illinois200\_n1} ($N-1$, $0.02\%$ mitigated). Because even exhaustive AC-Oracle mitigates only $0.7\%\text{--}1.3\%$ of faults on the $200$-bus splits, \texttt{case\_illinois200} ($N-2$ and $N-1$) serves explicitly as an unmitigable OOD abstention stress test. We compare at both $@1$ and $@3$ against five non-AI baselines---\textbf{No-Action}, \textbf{Random} ($5$ seeds), \textbf{LODF Heuristic}, \textbf{DC-Screening} (\texttt{rundcpp}), and \textbf{AC-Oracle}---as well as \texttt{PerLineMLP} (\texttt{mlp\_layer}), \texttt{LineGraphGCN} (\texttt{gcn\_layer}), \texttt{LineGraphGAT} (\texttt{lgat\_graph}, \texttt{lgat\_layer}), and \texttt{LineGraphGINE} (\texttt{gine\_graph}).
+We evaluate on $600$ held-out test scenarios ($18{,}000$ nested candidate evaluations) across three distinct unseen topologies: $150$ scenarios each on \texttt{case89pegase} ($N-2$, $2.36\%$ mitigated), \texttt{case118} ($N-1$, $16.60\%$ mitigated), \texttt{case\_illinois200} ($N-2$, $0.04\%$ mitigated), and \texttt{case\_illinois200\_n1} ($N-1$, $0.02\%$ mitigated). Because even exhaustive AC-Oracle mitigates only $0.7\%\text{--}1.3\%$ of faults on the $200$-bus splits, \texttt{case\_illinois200} ($N-2$ and $N-1$) serves explicitly as an unmitigable OOD abstention stress test. We compare at both $@1$ and $@3$ against five non-AI baselines---\textbf{No-Action}, \textbf{Random} ($5$ seeds), \textbf{LODF Heuristic}, \textbf{DC-Screening} (\texttt{rundcpp}), and \textbf{AC-Oracle}---as well as \texttt{PerLineMLP} (\texttt{mlp\_layer}), \texttt{LineGraphGCN} (\texttt{gcn\_layer}), \texttt{LineGraphGAT} (\texttt{lgat\_graph}), \texttt{LineGraphGINE} (\texttt{gine\_graph}), and DC-only \texttt{gine\_graph\_dconly}.
 
 \subsection{Zero-Shot Transfer, $@1$/$@3$ Comparison, and Screen-Then-Verify}
 
@@ -198,16 +198,16 @@ Table~\ref{tab:main_results} reports the $3$-seed mean results at $\alpha = 0.10
 \midrule
 No-Action & 26.0 / 0.0 / 0.0 (0 ms) & 13.3 / 0.0 / 0.0 (0 ms) & 37.3 / 0.0 / 0.0 (0 ms) & 30.0 / 0.0 / 0.0 (0 ms) \\
 Random & 28.4 / 3.3 / 3.3 (0 ms) & 23.6 / 16.3 / 16.3 (0 ms) & 51.9 / 0.3 / 0.3 (0 ms) & 43.3 / 0.1 / 0.1 (0 ms) \\
-LODF & 52.0 / 2.7 / 10.0 (96 ms) & 21.3 / 12.7 / 31.3 (97 ms) & 58.7 / 0.7 / 0.7 (107 ms) & 52.7 / 0.0 / 0.0 (99 ms) \\
-DC-Screening & 24.0 / 29.3 / 31.3 (3.1 s) & 19.3 / 20.0 / 30.0 (3.0 s) & 53.3 / 0.0 / 0.0 (3.5 s) & 47.3 / 0.0 / 0.0 (3.1 s) \\
-AC-Oracle & 22.7 / 35.3 / 35.3 (18.2 s) & 0.0 / 80.0 / 80.0 (44.9 s) & 35.3 / 1.3 / 1.3 (10.0 s) & 28.0 / 0.7 / 0.7 (9.3 s) \\
+LODF & 52.0 / 2.7 / 10.0 (84 ms) & 21.3 / 12.7 / 31.3 (82 ms) & 58.7 / 0.7 / 0.7 (81 ms) & 52.7 / 0.0 / 0.0 (85 ms) \\
+DC-Screening & 24.0 / 28.7 / 31.3 (2.6 s) & 20.7 / 18.0 / 30.7 (2.6 s) & 56.7 / 0.7 / 0.7 (2.7 s) & 45.3 / 0.0 / 0.0 (2.6 s) \\
+AC-Oracle & 22.7 / 35.3 / 35.3 (23.3 s) & 0.0 / 80.0 / 80.0 (32.3 s) & 35.3 / 1.3 / 1.3 (11.5 s) & 28.0 / 0.7 / 0.7 (9.1 s) \\
 \midrule
-\texttt{gine\_graph} (Conf) & 31.6 / 1.8 / 6.0 (9.5 ms) & 15.8 / \textbf{20.2} / \textbf{37.6} (6.0 ms) & 52.9 / 0.0 / 0.0 (7.0 ms) & 41.1 / 0.0 / 0.0 (6.1 ms) \\
-\texttt{gine\_graph} (Ver@3) & \textbf{25.1} / --- / 6.0 (399 ms) & \textbf{5.8} / --- / \textbf{37.6} (1.36 s) & \textbf{37.3} / --- / 0.0 (185 ms) & \textbf{30.0} / --- / 0.0 (193 ms) \\
-\texttt{lgat\_graph} (Conf) & 27.8 / 2.2 / 3.3 (41.5 ms) & 13.6 / 10.9 / 12.9 (12.8 ms) & 45.3 / 0.0 / 0.0 (12.3 ms) & 38.2 / 0.0 / 0.0 (14.0 ms) \\
-\texttt{lgat\_graph} (Ver@3) & 26.0 / --- / 3.3 (343 ms) & 9.6 / --- / 12.9 (591 ms) & \textbf{37.3} / --- / 0.0 (61 ms) & \textbf{30.0} / --- / 0.0 (83 ms) \\
-\texttt{gcn\_layer} (Ver@3) & 26.0 / 0.7 / 0.9 (33 ms) & 11.6 / 6.4 / 9.3 (483 ms) & \textbf{37.3} / 0.0 / 0.0 (4.7 ms) & \textbf{30.0} / 0.0 / 0.0 (4.7 ms) \\
-\texttt{mlp\_layer} (Ver@3) & 26.0 / 0.0 / 0.0 (59 ms) & 10.4 / 12.4 / 18.4 (889 ms) & \textbf{37.3} / 0.0 / 0.0 (60 ms) & \textbf{30.0} / 0.0 / 0.0 (36 ms) \\
+\texttt{gine\_graph} (Conf) & 28.4 / 1.8 / 5.6 (4.2 ms) & 13.3 / \textbf{19.1} / \textbf{38.0} (4.2 ms) & 42.4 / 0.0 / 0.0 (4.3 ms) & 32.7 / 0.0 / 0.0 (4.1 ms) \\
+\texttt{gine\_graph} (Ver@3) & \textbf{25.6} / --- / 5.6 (497 ms) & \textbf{6.4} / --- / \textbf{38.0} (1.03 s) & \textbf{37.3} / --- / 0.0 (132 ms) & \textbf{30.0} / --- / 0.0 (132 ms) \\
+\texttt{lgat\_graph} (Conf) & 27.6 / 1.6 / 2.0 (7.5 ms) & 13.8 / 8.0 / 9.8 (7.4 ms) & 39.6 / 0.0 / 0.0 (8.0 ms) & 31.6 / 0.0 / 0.0 (8.0 ms) \\
+\texttt{lgat\_graph} (Ver@3) & \textbf{25.6} / --- / 2.0 (658 ms) & 11.1 / --- / 9.8 (404 ms) & \textbf{37.3} / --- / 0.0 (32 ms) & \textbf{30.0} / --- / 0.0 (28 ms) \\
+\texttt{gcn\_layer} (Ver@3) & 26.0 / 0.9 / 2.9 (580 ms) & 11.3 / 4.9 / 8.4 (427 ms) & \textbf{37.3} / 0.0 / 0.0 (52 ms) & \textbf{30.0} / 0.0 / 0.0 (38 ms) \\
+\texttt{mlp\_layer} (Ver@3) & 26.0 / 1.6 / 3.3 (589 ms) & 10.0 / 15.6 / 28.0 (766 ms) & \textbf{37.3} / 0.0 / 0.0 (182 ms) & \textbf{30.0} / 0.0 / 0.0 (143 ms) \\
 \bottomrule
 \end{tabular}
 \caption{Zero-Shot Simulation Benchmark ($N=150$ per split, $\alpha=0.10$, 3-seed mean). \texttt{(Conf)} rows report unverified conformal Top-1 collapse, conformal $@1$/$@3$ mitigation, and neural screening latency; \texttt{(Ver@3)} rows report verified collapse and end-to-end latency (neural screening plus parallel AC verification; \texttt{gcn\_layer} and \texttt{mlp\_layer} report unverified conformal $@1$ mitigation in the same row).}
@@ -223,10 +223,10 @@ AC-Oracle & 22.7 / 35.3 / 35.3 (18.2 s) & 0.0 / 80.0 / 80.0 (44.9 s) & 35.3 / 1.
 
 Four key empirical observations emerge from Table~\ref{tab:main_results} and Figure~\ref{fig:latency}:
 \begin{enumerate}
-    \item \textbf{Strongest mitigation on \texttt{case118}:} \texttt{gine\_graph} matches DC-Screening at Top-$1$ ($20.2\%$ vs.\ $20.0\%$, within single-scenario sampling noise) and improves Top-$3$ shortlist mitigation ($37.6\%$ vs.\ $30.0\%$) in $6.0\text{ ms}$ ($500\times$ faster than DC-Screening), while outperforming \texttt{mlp\_layer} ($12.4\%$ @1, $18.4\%$ @3) at $@3$.
-    \item \textbf{Classical heuristics degrade AC collapse on $N-2$ and $200$-bus splits:} LODF yields $52.0\%$ collapse on \texttt{case89pegase} (vs.\ $26.0\%$ No-Action), and DC-Screening yields $53.3\%$ / $47.3\%$ collapse on \texttt{case\_illinois200} (vs.\ $37.3\%$ / $30.0\%$ No-Action).
-    \item \textbf{Procedural non-degradation under Screen-Then-Verify:} Across all four simulated splits, \texttt{gine\_graph} (Ver@3) achieves zero observed excess collapse relative to No-Action---reducing \texttt{case118} collapse to $5.8\%$ (vs.\ $13.3\%$ No-Action, $33\times$ faster than exhaustive AC simulation), holding \texttt{case89pegase} at $25.1\%$ ($\le 26.0\%$), and matching No-Action on both $200$-bus splits ($37.3\%$ and $30.0\%$) in $<200\text{ ms}$.
-    \item \textbf{Candid trade-off on \texttt{case89pegase} ($N-2$) vs.\ DC-Screening:} While \texttt{gine\_graph} (Ver@3) remains at $25.1\%$ collapse, DC-Screening achieves substantially higher mitigation ($29.3\%$ @1 / $31.3\%$ @3, $24.0\%$ collapse) at $3.1\text{ s}$. Physically, \texttt{case89pegase} is a densely meshed European network with multi-voltage transformer ratios and predominantly thermal $N-2$ overloads, whereas our $30/39$-bus-trained conformal gate abstains conservatively on $35.8\%$ of faults under this structural shift.
+    \item \textbf{Strongest mitigation on \texttt{case118} with paired significance on collapse:} \texttt{gine\_graph} achieves $19.1\%$ Top-$1$ and $38.0\%$ Top-$3$ mitigation (vs.\ $18.0\%$ / $30.7\%$ for DC-Screening; paired Top-$3$ difference $+6.67\text{ pp}$, $95\%$ CI $[-2.67, 15.33]\text{ pp}$, $p = 0.203$) in $4.2\text{ ms}$ ($600\times$ faster than DC-Screening). Under \emph{Screen-Then-Verify}, \texttt{gine\_graph} (Ver@3) cuts \texttt{case118} collapse to $6.4\%$ vs.\ $20.7\%$ for DC-Screening (paired difference $-14.67\text{ pp}$, $95\%$ CI $[-20.67, -8.67]\text{ pp}$, McNemar $p = 10^{-5}$).
+    \item \textbf{Classical heuristics degrade AC collapse on $N-2$ and $200$-bus splits:} LODF yields $52.0\%$ collapse on \texttt{case89pegase} (vs.\ $26.0\%$ No-Action), and DC-Screening yields $56.7\%$ / $45.3\%$ collapse on \texttt{case\_illinois200} (vs.\ $37.3\%$ / $30.0\%$ No-Action).
+    \item \textbf{Procedural non-degradation under Screen-Then-Verify:} Across all four simulated splits, \texttt{gine\_graph} (Ver@3) achieves zero observed excess collapse relative to No-Action---reducing \texttt{case118} collapse to $6.4\%$ (vs.\ $13.3\%$ No-Action, $31\times$ faster than exhaustive AC simulation), holding \texttt{case89pegase} at $25.6\%$ ($\le 26.0\%$), and matching No-Action on both $200$-bus splits ($37.3\%$ and $30.0\%$) with paired collapse reductions of $-19.33\text{ pp}$ ($[-26.0, -12.7]\text{ pp}$, $p < 10^{-6}$) and $-15.33\text{ pp}$ ($[-21.3, -10.0]\text{ pp}$, $p < 10^{-6}$) over DC-Screening in $132\text{ ms}$.
+    \item \textbf{Candid trade-off on \texttt{case89pegase} ($N-2$) vs.\ DC-Screening:} While \texttt{gine\_graph} (Ver@3) remains at $25.6\%$ collapse (paired diff $+2.0\text{ pp}$, $p = 0.375$), DC-Screening achieves substantially higher mitigation ($28.7\%$ @1 / $31.3\%$ @3, $24.0\%$ collapse, $p < 10^{-6}$) at $2.6\text{ s}$. Physically, \texttt{case89pegase} is a densely meshed European network with multi-voltage transformer ratios and predominantly thermal $N-2$ overloads, whereas our $24/30/39$-bus-trained conformal gate abstains conservatively on $36.7\%$ of faults under this structural shift.
 \end{enumerate}
 
 \section{Conformal Risk-Coverage Analysis}
@@ -251,15 +251,15 @@ Figure~\ref{fig:risk_cov} and Table~\ref{tab:alpha_sweep} evaluate threshold-dep
 \textbf{Model} & $\alpha$ & $q_{\mathrm{safe}}$ & \textbf{case89pegase (N-2)} & \textbf{case118 (N-1)} & \textbf{illinois200 (N-2 / N-1)} \\
  & & & ConfColl / VerColl / Abst & ConfColl / VerColl / Abst & VerColl (Abst) / VerColl (Abst) \\
 \midrule
-\texttt{gine\_graph} & 0.05 & 0.9802 & 28.2\% / 25.3\% / 61.3\% & 16.9\% / 8.2\% / 22.2\% & 37.3\% (71.8\%) / 30.0\% (60.0\%) \\
-\texttt{gine\_graph} & 0.10 & 0.9459 & 31.6\% / 25.1\% / 35.8\% & 15.8\% / 5.8\% / 9.8\% & 37.3\% (46.7\%) / 30.0\% (39.8\%) \\
-\texttt{gine\_graph} & 0.15 & 0.8973 & 32.0\% / 25.1\% / 24.9\% & 16.0\% / 5.3\% / 5.3\% & 37.3\% (31.8\%) / 30.0\% (26.4\%) \\
-\texttt{gine\_graph} & 0.20 & 0.8281 & 33.6\% / 25.1\% / 14.7\% & 15.8\% / 4.0\% / 0.9\% & 37.3\% (26.7\%) / 30.0\% (23.1\%) \\
+\texttt{gine\_graph} & 0.05 & 0.9769 & 27.1\% / 25.8\% / 55.1\% & 14.0\% / 7.8\% / 9.8\% & 37.8\% (81.8\%) / 30.2\% (72.9\%) \\
+\texttt{gine\_graph} & 0.10 & 0.9566 & 28.4\% / 25.6\% / 36.7\% & 13.3\% / 6.4\% / 4.7\% & 42.4\% (66.7\%) / 32.7\% (57.8\%) \\
+\texttt{gine\_graph} & 0.15 & 0.9263 & 28.7\% / 25.1\% / 26.4\% & 14.2\% / 6.0\% / 2.4\% & 44.9\% (57.3\%) / 36.9\% (45.6\%) \\
+\texttt{gine\_graph} & 0.20 & 0.8516 & 28.2\% / 25.6\% / 14.9\% & 14.9\% / 5.8\% / 0.7\% & 47.3\% (48.0\%) / 39.3\% (34.9\%) \\
 \midrule
-\texttt{lgat\_graph} & 0.05 & 0.9882 & 26.4\% / 26.0\% / 70.9\% & 14.2\% / 11.8\% / 86.2\% & 37.3\% (98.2\%) / 30.0\% (94.0\%) \\
-\texttt{lgat\_graph} & 0.10 & 0.9529 & 27.8\% / 26.0\% / 50.2\% & 13.6\% / 9.6\% / 61.3\% & 37.3\% (85.6\%) / 30.0\% (77.8\%) \\
-\texttt{lgat\_graph} & 0.15 & 0.9037 & 29.8\% / 24.9\% / 29.3\% & 12.9\% / 8.0\% / 47.8\% & 37.3\% (66.4\%) / 30.0\% (61.1\%) \\
-\texttt{lgat\_graph} & 0.20 & 0.8670 & 31.1\% / 25.1\% / 22.9\% & 13.6\% / 7.8\% / 39.3\% & 37.3\% (61.1\%) / 30.0\% (54.2\%) \\
+\texttt{lgat\_graph} & 0.05 & 0.9760 & 26.7\% / 25.6\% / 23.6\% & 13.3\% / 12.0\% / 73.8\% & 38.2\% (97.3\%) / 31.1\% (97.8\%) \\
+\texttt{lgat\_graph} & 0.10 & 0.9594 & 27.6\% / 25.6\% / 16.4\% & 13.8\% / 11.1\% / 63.1\% & 39.6\% (93.8\%) / 31.6\% (93.3\%) \\
+\texttt{lgat\_graph} & 0.15 & 0.9360 & 28.0\% / 25.6\% / 15.3\% & 13.6\% / 10.9\% / 51.8\% & 42.7\% (87.3\%) / 32.4\% (90.4\%) \\
+\texttt{lgat\_graph} & 0.20 & 0.9005 & 28.7\% / 25.6\% / 12.0\% & 13.1\% / 9.6\% / 38.0\% & 45.3\% (79.6\%) / 37.3\% (78.2\%) \\
 \bottomrule
 \end{tabular}
 \caption{Scenario-Level Conformal $\alpha$-Sweep for \texttt{gine\_graph} and \texttt{lgat\_graph} (3-Seed Mean)}
@@ -270,7 +270,7 @@ Figure~\ref{fig:risk_cov} and Table~\ref{tab:alpha_sweep} evaluate threshold-dep
 
 \subsection{AC+Topology vs. DC-Only Feature Ablation}
 
-Figure~\ref{fig:ac_dc} isolates the impact of removing the $11$ Step-0 AC-only node features and $5$ AC bus edge features on the \texttt{lgat\_layer} backbone (\texttt{lgat\_layer\_dconly}). Without AC physics, validation loss degrades from $0.8573$ to $0.9136$, conformal abstention on \texttt{case\_illinois200} drops from $100\%$ to $42.7\%\text{--}59.3\%$, and conformal collapse rises to $49.3\%$ ($N-2$) and $40.0\%$ ($N-1$).
+Figure~\ref{fig:ac_dc} isolates the impact of removing the $11$ Step-0 AC-only node features and $5$ AC bus edge features directly on the flagship \texttt{gine\_graph} architecture (\texttt{gine\_graph\_dconly}, 3-seed mean). Without AC physics, \texttt{case118} conformal Top-$3$ mitigation drops by $14.7\text{ pp}$ ($38.0\% \to 23.3\%$), \texttt{case89pegase} mitigation drops from $5.6\%$ to $2.4\%$, and \texttt{case118} verified collapse worsens from $6.4\%$ to $9.1\%$.
 
 \begin{figure}[htbp]
 \centering
@@ -292,11 +292,11 @@ Table~\ref{tab:multiseed} reports 3-seed mean $\pm$ standard deviation ($N=150$ 
 \textbf{Model (3 Seeds)} & \textbf{case89pegase (N-2)} & \textbf{case118 (N-1)} & \textbf{illinois200 (N-2)} & \textbf{illinois200 (N-1)} \\
  & VerColl / ConfMitig@3 & VerColl / ConfMitig@3 & VerColl / ConfMitig@3 & VerColl / ConfMitig@3 \\
 \midrule
-\texttt{gine\_graph} & $\mathbf{25.1\pm0.6\%}$ / $\mathbf{6.0\pm1.4\%}$ & $\mathbf{5.8\pm1.6\%}$ / $\mathbf{37.6\pm7.9\%}$ & $\mathbf{37.3\pm0.0\%}$ / $0.0\pm0.0\%$ & $\mathbf{30.0\pm0.0\%}$ / $0.0\pm0.0\%$ \\
-\texttt{lgat\_graph} & $26.0\pm0.0\%$ / $3.3\pm2.5\%$ & $9.6\pm2.5\%$ / $12.9\pm3.5\%$ & $\mathbf{37.3\pm0.0\%}$ / $0.0\pm0.0\%$ & $\mathbf{30.0\pm0.0\%}$ / $0.0\pm0.0\%$ \\
-\texttt{lgat\_layer} & $26.0\pm0.0\%$ / $0.0\pm0.0\%$ & $12.7\pm0.5\%$ / $4.4\pm2.3\%$ & $\mathbf{37.3\pm0.0\%}$ / $0.0\pm0.0\%$ & $\mathbf{30.0\pm0.0\%}$ / $0.0\pm0.0\%$ \\
-\texttt{gcn\_layer} & $26.0\pm0.0\%$ / $0.9\pm1.3\%$ & $11.6\pm0.3\%$ / $9.3\pm4.5\%$ & $\mathbf{37.3\pm0.0\%}$ / $0.0\pm0.0\%$ & $\mathbf{30.0\pm0.0\%}$ / $0.0\pm0.0\%$ \\
-\texttt{mlp\_layer} & $26.0\pm0.0\%$ / $0.0\pm0.0\%$ & $10.4\pm1.1\%$ / $18.4\pm6.4\%$ & $\mathbf{37.3\pm0.0\%}$ / $0.0\pm0.0\%$ & $\mathbf{30.0\pm0.0\%}$ / $0.0\pm0.0\%$ \\
+\texttt{gine\_graph} & $\mathbf{25.6\pm0.6\%}$ / $\mathbf{5.6\pm2.5\%}$ & $\mathbf{6.4\pm1.1\%}$ / $\mathbf{38.0\pm2.5\%}$ & $\mathbf{37.3\pm0.0\%}$ / $0.0\pm0.0\%$ & $\mathbf{30.0\pm0.0\%}$ / $0.0\pm0.0\%$ \\
+\texttt{gine\_graph\_dconly} & $25.3\pm0.9\%$ / $2.4\pm3.0\%$ & $9.1\pm1.8\%$ / $23.3\pm5.2\%$ & $\mathbf{37.3\pm0.0\%}$ / $0.0\pm0.0\%$ & $\mathbf{30.0\pm0.0\%}$ / $0.0\pm0.0\%$ \\
+\texttt{lgat\_graph} & $25.6\pm0.3\%$ / $2.0\pm0.5\%$ & $11.1\pm1.7\%$ / $9.8\pm6.5\%$ & $\mathbf{37.3\pm0.0\%}$ / $0.0\pm0.0\%$ & $\mathbf{30.0\pm0.0\%}$ / $0.0\pm0.0\%$ \\
+\texttt{gcn\_layer} & $26.0\pm0.0\%$ / $2.9\pm2.5\%$ & $11.3\pm1.4\%$ / $8.4\pm4.9\%$ & $\mathbf{37.3\pm0.0\%}$ / $0.0\pm0.0\%$ & $\mathbf{30.0\pm0.0\%}$ / $0.0\pm0.0\%$ \\
+\texttt{mlp\_layer} & $26.0\pm0.0\%$ / $3.3\pm4.7\%$ & $10.0\pm1.1\%$ / $28.0\pm8.7\%$ & $\mathbf{37.3\pm0.0\%}$ / $0.0\pm0.0\%$ & $\mathbf{30.0\pm0.0\%}$ / $0.0\pm0.0\%$ \\
 \bottomrule
 \end{tabular}
 \caption{Multi-Seed Stability ($\alpha = 0.10$, Mean $\pm$ Std Across Seeds $42, 43, 44$, $N=150$ per split)}
@@ -308,14 +308,14 @@ Table~\ref{tab:multiseed} reports 3-seed mean $\pm$ standard deviation ($N=150$ 
 We highlight four primary limitations that bound the interpretation of our results:
 \begin{enumerate}[label=(\roman*)]
     \item \textbf{Simulator abstraction and shared-model bias:} All training labels, test outcomes, and \emph{Screen-Then-Verify} checks are generated by the same steady-state AC cascade model in \texttt{pandapower}. Steady-state AC power flow omits sub-second transient rotor-angle dynamics, protection relay timing, and real-world telemetry noise~\cite{bialek2016benchmarking}. Consequently, agreement with the simulator establishes simulator-specific predictive utility rather than physical grid validation.
-    \item \textbf{Narrow topology diversity and concentrated positive evidence:} Models are trained on only two small grids (\texttt{case\_ieee30}, \texttt{case39}) and evaluated on three distinct unseen topologies. Strong mitigation gains are concentrated on \texttt{case118}, whereas \texttt{DC-Screening} achieves higher mitigation on \texttt{case89pegase} and \texttt{case\_illinois200} serves primarily as an unmitigable abstention stress test.
-    \item \textbf{Conformal exchangeability and calibration sample size:} Theorem~\ref{thm:conformal_guarantee} holds strictly under exchangeability on the $30/39$-bus calibration split ($\le 120$ scenarios). Under topology shift, conformal abstention reflects conservative score thresholds rather than a formal OOD detection guarantee, and procedural non-degradation in \emph{Screen-Then-Verify} is attributable to the AC verification and fallback rule.
-    \item \textbf{Statistical power and ablation scope:} Evaluation uses $3$ training seeds on $N=150$ test scenarios per split; seed variability on \texttt{case118} $@3$ ($\pm 7.9\%$) and single-scenario granularity ($0.67\text{ pp}$) mean small margins such as the $0.2\text{ pp}$ $@1$ difference are within sampling noise. Moreover, the AC-vs.-DC ablation in Section~6.1 was run on \texttt{lgat\_layer} rather than the flagship \texttt{gine\_graph}.
+    \item \textbf{Narrow topology diversity and concentrated positive evidence:} Models are trained on three small grids (\texttt{case24\_ieee\_rts}, \texttt{case\_ieee30}, \texttt{case39}) and evaluated on three distinct unseen topologies. Strong mitigation gains are concentrated on \texttt{case118}, whereas \texttt{DC-Screening} achieves higher mitigation on \texttt{case89pegase} and \texttt{case\_illinois200} serves primarily as an unmitigable abstention stress test.
+    \item \textbf{Conformal exchangeability and calibration sample size:} Theorem~\ref{thm:conformal_guarantee} holds strictly under exchangeability on the $24/30/39$-bus calibration split ($\le 180$ scenarios). Under topology shift, conformal abstention reflects conservative score thresholds rather than a formal OOD detection guarantee, and procedural non-degradation in \emph{Screen-Then-Verify} is attributable to the AC verification and fallback rule.
+    \item \textbf{Statistical power:} Evaluation uses $3$ training seeds on $N=150$ test scenarios per split; paired tests show statistically significant collapse reductions for \texttt{gine\_graph} (Ver@3) over DC-Screening on \texttt{case118} ($p = 10^{-5}$) and \texttt{case\_illinois200} ($p < 10^{-6}$), whereas the $+6.67\text{ pp}$ Top-$3$ mitigation edge on \texttt{case118} ($p = 0.203$) and $+1.1\text{ pp}$ Top-$1$ edge remain within finite-sample variance.
 \end{enumerate}
 
 \section{Conclusion}
 
-We presented \texttt{conformal-lgat}, a simulation-based proof of concept for defensive line switching in AC cascading-blackout models. By formulating switching in the AC-enriched Line Graph $L(G)$, calibrating a scenario-level Split Conformal filter on $30/39$-bus grids, and pairing neural screening with parallel AC verification (\emph{Screen-Then-Verify}), our \texttt{gine\_graph} model improves Top-$3$ mitigation over DC-Screening and LODF on \texttt{case118} ($37.6\%$ vs.\ $30.0\%$ / $31.3\%$) at $6.0\text{ ms}$ screening latency and achieves zero observed excess collapse across all $600$ simulated test scenarios ($5.8\%$ vs.\ $13.3\%$ No-Action on \texttt{case118}, $33\times$ faster than exhaustive AC simulation). Future work includes diversifying training topologies beyond IEEE $30/39$ (e.g., meshed European networks), incorporating dynamic transient stability, testing AC-vs.-DC ablations directly on \texttt{gine\_graph}, and extending $L(G)$ to sequential multi-line switching and generator redispatch.
+We presented \texttt{conformal-lgat}, a simulation-based proof of concept for defensive line switching in AC cascading-blackout models. By formulating switching in the AC-enriched Line Graph $L(G)$, calibrating a scenario-level Split Conformal filter on $24/30/39$-bus grids, and pairing neural screening with parallel AC verification (\emph{Screen-Then-Verify}), our \texttt{gine\_graph} model improves Top-$3$ mitigation over DC-Screening and LODF on \texttt{case118} ($38.0\%$ vs.\ $30.7\%$ / $31.3\%$) at $4.2\text{ ms}$ screening latency and achieves zero observed excess collapse across all $600$ simulated test scenarios ($6.4\%$ vs.\ $13.3\%$ No-Action on \texttt{case118}, $31\times$ faster than exhaustive AC simulation, McNemar $p = 10^{-5}$ vs.\ DC-Screening). Future work includes diversifying training topologies to include meshed European networks, incorporating dynamic transient stability, and extending $L(G)$ to sequential multi-line switching and generator redispatch.
 
 \begin{thebibliography}{13}
 
@@ -390,6 +390,6 @@ SafeGraph-CP: Uncertainty-gated zero-shot topology transfer for graph-based powe
 
 \section{Code and Implementation}
 
-Our implementation is built on PyTorch, PyTorch Geometric, and \texttt{pandapower}. Dataset generation (\texttt{data/generate\_dataset.py}) produces $400$ scenarios each for \texttt{case\_ieee30} and \texttt{case39} ($560$ train, $120$ validation, $120$ calibration) and $150$ physics-guided scenarios each for \texttt{case89pegase}, \texttt{case118}, \texttt{case\_illinois200}, and \texttt{case\_illinois200\_n1} ($600$ total test scenarios). Models (\texttt{models/architectures.py}) use hidden dimension $d=128$, $L=3$ layers, dropout $0.15$, batch size $16$, AdamW ($\mathrm{lr}=10^{-3}$, weight decay $10^{-4}$), and $40$ epochs across $3$ seeds ($42, 43, 44$). Scenario-level conformal calibration (\texttt{models/conformal.py}), $@1$/$@3$ baselines (\texttt{sim/baselines.py}), \emph{Screen-Then-Verify} (\texttt{models/benchmark\_all.py}), and plotting (\texttt{notebooks/plot\_benchmark.py}) are all reproducible from the repository at \url{https://github.com/Aumulus/powergridgnn}.
+Our implementation is built on PyTorch, PyTorch Geometric, and \texttt{pandapower}. Dataset generation (\texttt{data/generate\_dataset.py}) produces $400$ scenarios each for \texttt{case24\_ieee\_rts}, \texttt{case\_ieee30}, and \texttt{case39} ($840$ train, $180$ validation, $180$ calibration) and $150$ physics-guided scenarios each for \texttt{case89pegase}, \texttt{case118}, \texttt{case\_illinois200}, and \texttt{case\_illinois200\_n1} ($600$ total test scenarios). Models (\texttt{models/architectures.py}) use hidden dimension $d=128$, $L=3$ layers, dropout $0.15$, batch size $16$, AdamW ($\mathrm{lr}=10^{-3}$, weight decay $10^{-4}$), and $40$ epochs across $3$ seeds ($42, 43, 44$). Scenario-level conformal calibration (\texttt{models/conformal.py}), $@1$/$@3$ baselines (\texttt{sim/baselines.py}), \emph{Screen-Then-Verify} (\texttt{models/benchmark\_all.py}), and plotting (\texttt{notebooks/plot\_benchmark.py}) are all reproducible from the repository at \url{https://github.com/Aumulus/powergridgnn}.
 
 \end{document}

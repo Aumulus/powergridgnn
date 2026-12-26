@@ -48,6 +48,13 @@
     "bus_q_saturated"
   ],
   "grids": {
+    "case24_ieee_rts": {
+      "scenarios": 400,
+      "eval_switches": 12000,
+      "no_collapse_rate": 0.6526,
+      "mitigated_rate": 0.0064,
+      "ac_safe_rate": 0.0063
+    },
     "case_ieee30": {
       "scenarios": 400,
       "eval_switches": 11938,
@@ -91,5 +98,5 @@
       "ac_safe_rate": 0.0002
     }
   },
-  "elapsed_sec": 2.1
+  "elapsed_sec": 2293.3
 }
