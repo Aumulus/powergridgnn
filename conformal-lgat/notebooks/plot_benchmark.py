@@ -104,6 +104,8 @@ def plot_latency_vs_mitigation(data: dict) -> None:
             b = data["baselines"][g][bname]
             lbl = f"{bname} (@1)" if bname in ("LODF", "DC-Screening") else bname
             ax.scatter(max(b["latency_ms"], 0.5), b["mitig1_pct"], s=130, marker=marker, color=color, label=lbl, zorder=4)
+            if "ver_latency_ms" in b and bname in ("LODF", "DC-Screening"):
+                ax.scatter(b["ver_latency_ms"], b["ver_mitig_pct"], s=130, marker=marker, edgecolor="black", color=color, label=f"{bname} (Ver@3)", zorder=4)
 
         # Neural models at alpha=0.10: Ultra-Fast Top-1 & Screen-Then-Verify Top-3
         for m in [m for m in ["mlp_layer", "gcn_layer", "lgat_graph", "gine_graph"] if m in data["models"]]:
@@ -163,7 +165,10 @@ def write_markdown_tables(data: dict) -> None:
         cells = []
         for g in GRIDS:
             r = data["baselines"][g][b]
-            cells.append(f"{r['coll_pct']:.1f}% / {r['mitig1_pct']:.1f}% / {r['latency_ms']:.1f} ms")
+            if "ver_coll_pct" in r:
+                cells.append(f"{r['coll_pct']:.1f}% / @1:{r['mitig1_pct']:.1f}% / @3:{r['mitig3_pct']:.1f}% / Ver:{r['ver_coll_pct']:.1f}% ({r['ver_latency_ms']:.0f}ms)")
+            else:
+                cells.append(f"{r['coll_pct']:.1f}% / {r['mitig1_pct']:.1f}% / {r['latency_ms']:.1f} ms")
         lines.append(f"| **{b}** | " + " | ".join(cells) + " |")
 
     for m in ["gine_graph", "gine_graph_dconly", "lgat_graph", "gcn_layer", "mlp_layer"]:

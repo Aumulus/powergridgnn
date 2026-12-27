@@ -24,6 +24,7 @@ from data.generate_dataset import GRID_REGIMES, sample_healthy_operating_point
 from models.conformal import (
     calibrate_coverage_threshold,
     calibrate_safety_threshold_scenario,
+    compute_scenario_false_safe_rate,
     evaluate_conformal_filter,
 )
 from models.train_eval import build_model, predict_graphs
@@ -109,10 +110,18 @@ def eval_non_ai_baselines(case_name: str, samples: list[dict], seed: int = 42) -
         oracle_mitig.append(int(y_m[best_i] >= 0.5))
         oracle_safe.append(int(y_s[best_i] >= 0.5))
 
-    # DC-Screening (@1 & @3) & LODF (@1 & @3)
-    dc_coll, dc_mitig1, dc_mitig3, dc_safe1 = [], [], [], []
-    lodf_coll, lodf_mitig1, lodf_mitig3, lodf_safe1 = [], [], [], []
+    # DC-Screening (@1, @3, Ver@3) & LODF (@1, @3, Ver@3)
+    dc_coll, dc_mitig1, dc_mitig3, dc_safe1, dc_ver_coll, dc_ver_mitig = [], [], [], [], [], []
+    lodf_coll, lodf_mitig1, lodf_mitig3, lodf_safe1, lodf_ver_coll, lodf_ver_mitig = [], [], [], [], [], []
     dc_times, lodf_times, single_ac_times = [], [], []
+
+    def _verify_top3(s: dict, ranked_lids: list[int], lid_to_node: dict[int, int]) -> tuple[int, int]:
+        sel = [lid_to_node[l] for l in ranked_lids[:3]]
+        safe = [idx for idx in sel if s["y_no_collapse"][idx].item() >= 0.5]
+        if not safe:
+            return int(s["base_collapsed"]), 0
+        best_i = max(safe, key=lambda idx: (s["y_ac_safe"][idx].item(), s["y_mitigated"][idx].item(), s["y_no_collapse"][idx].item()))
+        return int(s["y_no_collapse"][best_i].item() < 0.5), int(s["y_mitigated"][best_i].item() >= 0.5)
 
     def _eval_one_baseline_scenario(idx_s: int, s: dict):
         rng_s = np.random.default_rng(int(s["scenario_seed"]))
@@ -127,37 +136,39 @@ def eval_non_ai_baselines(case_name: str, samples: list[dict], seed: int = 42) -
         bc = int(s["base_collapsed"])
 
         if net is None or not cand_lids:
-            return (bc, 0, 0, 0, 0.0), (bc, 0, 0, 0, 0.0), None
+            return (bc, 0, 0, 0, 0.0, bc, 0), (bc, 0, 0, 0, 0.0, bc, 0), None
 
         t0 = time.perf_counter()
         dc_ranked = [lid for lid in rank_dc_screening(net, fault, cand_lids) if lid in lid_to_node]
         dc_dt = (time.perf_counter() - t0) * 1000.0
         if dc_ranked:
             n0 = lid_to_node[dc_ranked[0]]
+            d_vc, d_vm = _verify_top3(s, dc_ranked, lid_to_node)
             dc_res = (
                 int(s["y_no_collapse"][n0].item() < 0.5),
                 int(s["y_mitigated"][n0].item() >= 0.5),
                 int(any(s["y_mitigated"][lid_to_node[l]].item() >= 0.5 for l in dc_ranked[:3])),
                 int(s["y_ac_safe"][n0].item() >= 0.5),
-                dc_dt,
+                dc_dt, d_vc, d_vm,
             )
         else:
-            dc_res = (bc, 0, 0, 0, dc_dt)
+            dc_res = (bc, 0, 0, 0, dc_dt, bc, 0)
 
         t0 = time.perf_counter()
         lodf_ranked = [lid for lid in rank_lodf_heuristic(net, fault, cand_lids) if lid in lid_to_node]
         lodf_dt = (time.perf_counter() - t0) * 1000.0
         if lodf_ranked:
             n0 = lid_to_node[lodf_ranked[0]]
+            l_vc, l_vm = _verify_top3(s, lodf_ranked, lid_to_node)
             lodf_res = (
                 int(s["y_no_collapse"][n0].item() < 0.5),
                 int(s["y_mitigated"][n0].item() >= 0.5),
                 int(any(s["y_mitigated"][lid_to_node[l]].item() >= 0.5 for l in lodf_ranked[:3])),
                 int(s["y_ac_safe"][n0].item() >= 0.5),
-                lodf_dt,
+                lodf_dt, l_vc, l_vm,
             )
         else:
-            lodf_res = (bc, 0, 0, 0, lodf_dt)
+            lodf_res = (bc, 0, 0, 0, lodf_dt, bc, 0)
 
         ac_dt = None
         if idx_s < 3:
@@ -172,8 +183,8 @@ def eval_non_ai_baselines(case_name: str, samples: list[dict], seed: int = 42) -
         delayed(_eval_one_baseline_scenario)(idx_s, s) for idx_s, s in enumerate(samples)
     )
     for dc_res, lodf_res, ac_dt in par_out:
-        dc_coll.append(dc_res[0]); dc_mitig1.append(dc_res[1]); dc_mitig3.append(dc_res[2]); dc_safe1.append(dc_res[3]); dc_times.append(dc_res[4])
-        lodf_coll.append(lodf_res[0]); lodf_mitig1.append(lodf_res[1]); lodf_mitig3.append(lodf_res[2]); lodf_safe1.append(lodf_res[3]); lodf_times.append(lodf_res[4])
+        dc_coll.append(dc_res[0]); dc_mitig1.append(dc_res[1]); dc_mitig3.append(dc_res[2]); dc_safe1.append(dc_res[3]); dc_times.append(dc_res[4]); dc_ver_coll.append(dc_res[5]); dc_ver_mitig.append(dc_res[6])
+        lodf_coll.append(lodf_res[0]); lodf_mitig1.append(lodf_res[1]); lodf_mitig3.append(lodf_res[2]); lodf_safe1.append(lodf_res[3]); lodf_times.append(lodf_res[4]); lodf_ver_coll.append(lodf_res[5]); lodf_ver_mitig.append(lodf_res[6])
         if ac_dt is not None:
             single_ac_times.append(ac_dt)
 
@@ -205,6 +216,10 @@ def eval_non_ai_baselines(case_name: str, samples: list[dict], seed: int = 42) -
             "mitig3_pct": 100.0 * float(np.mean(dc_mitig3)),
             "mitig3_ci95": bootstrap_ci(dc_mitig3),
             "mitig3_vec": dc_mitig3,
+            "ver_coll_pct": 100.0 * float(np.mean(dc_ver_coll)),
+            "ver_coll_vec": dc_ver_coll,
+            "ver_mitig_pct": 100.0 * float(np.mean(dc_ver_mitig)),
+            "ver_latency_ms": (float(np.mean(dc_times)) if dc_times else 0.0) + per_ac_ms,
             "ac_safe_pct": 100.0 * float(np.mean(dc_safe1)),
             "latency_ms": float(np.mean(dc_times)) if dc_times else 0.0,
         },
@@ -215,6 +230,9 @@ def eval_non_ai_baselines(case_name: str, samples: list[dict], seed: int = 42) -
             "mitig1_ci95": bootstrap_ci(lodf_mitig1),
             "mitig3_pct": 100.0 * float(np.mean(lodf_mitig3)),
             "mitig3_ci95": bootstrap_ci(lodf_mitig3),
+            "ver_coll_pct": 100.0 * float(np.mean(lodf_ver_coll)),
+            "ver_mitig_pct": 100.0 * float(np.mean(lodf_ver_mitig)),
+            "ver_latency_ms": (float(np.mean(lodf_times)) if lodf_times else 0.0) + per_ac_ms,
             "ac_safe_pct": 100.0 * float(np.mean(lodf_safe1)),
             "latency_ms": float(np.mean(lodf_times)) if lodf_times else 0.0,
         },
@@ -236,6 +254,7 @@ def main() -> None:
     device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
 
     cal_raw = torch.load(data_dir / "cal.pt", weights_only=False)
+    val_raw = torch.load(data_dir / "val.pt", weights_only=False)
     test_grids = [
         g for g in ["case89pegase", "case118", "case_illinois200", "case_illinois200_n1"]
         if (data_dir / f"test_{g}.pt").exists()
@@ -322,9 +341,10 @@ def main() -> None:
         multi_seed = {"n_seeds": len(seed_runs)}
         metric_keys = [
             "raw_top1_coll_pct", "raw_top1_mitig_pct", "raw_topk_mitig_pct",
+            "raw_ver_coll_pct", "raw_ver_mitig_pct",
             "conf_top1_coll_pct", "conf_top1_mitig_pct", "conf_topk_mitig_pct",
             "verified_coll_pct", "verified_mitig_pct", "verified_latency_ms",
-            "conf_abstain_pct", "latency_ms",
+            "scenario_fsr_pct", "conf_abstain_pct", "latency_ms",
         ]
         for g in test_grids:
             multi_seed[g] = {}
@@ -368,11 +388,16 @@ def main() -> None:
                     g_ver_coll.append(int(s["base_collapsed"]) if not safe else 0)
             paired_stats[g] = {
                 "ver_coll_vs_dc": paired_bootstrap_and_mcnemar(g_ver_coll, summary["baselines"][g]["DC-Screening"]["coll_vec"]),
+                "ver_coll_vs_dc_ver3": paired_bootstrap_and_mcnemar(g_ver_coll, summary["baselines"][g]["DC-Screening"]["ver_coll_vec"]),
                 "conf_m3_vs_dc": paired_bootstrap_and_mcnemar(g_conf_m3, summary["baselines"][g]["DC-Screening"]["mitig3_vec"]),
             }
         summary["paired_vs_dc"] = paired_stats
+        val_p_nc, _ = predict_graphs(gine_m, val_raw, device, dc_only=False)
+        val_fsr, val_n_u = compute_scenario_false_safe_rate(val_raw, val_p_nc, q_s)
+        summary["in_dist_val_fsr"] = {"fsr_pct": round(val_fsr, 2), "n_unsafe_scenarios": val_n_u, "q_safe": round(q_s, 4)}
         for g in test_grids:
             summary["baselines"][g]["DC-Screening"].pop("coll_vec", None)
+            summary["baselines"][g]["DC-Screening"].pop("ver_coll_vec", None)
             summary["baselines"][g]["DC-Screening"].pop("mitig3_vec", None)
 
     out_path = ckpt_dir / "benchmark_summary.json"

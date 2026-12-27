@@ -77,6 +77,28 @@ def calibrate_coverage_threshold(
     return max(0.0, 1.0 - q_nonconf)
 
 
+def compute_scenario_false_safe_rate(
+    graphs: list[dict],
+    probs_nc: list[np.ndarray],
+    q_safe: float,
+) -> tuple[float, int]:
+    """
+    Empirical scenario-level False-Safe Rate: fraction of scenarios with >=1 unsafe switch
+    where at least one unsafe switch has p_nc > q_safe.
+    """
+    n_unsafe_scenarios, n_viol = 0, 0
+    for g, p_nc in zip(graphs, probs_nc):
+        mask = g["eval_mask"].numpy()
+        y_nc = g["y_no_collapse"].numpy()[mask]
+        p_v = p_nc[mask]
+        unsafe = p_v[y_nc < 0.5]
+        if len(unsafe) > 0:
+            n_unsafe_scenarios += 1
+            if float(np.max(unsafe)) > q_safe:
+                n_viol += 1
+    return (100.0 * n_viol / max(n_unsafe_scenarios, 1)), n_unsafe_scenarios
+
+
 def evaluate_conformal_filter(
     graphs: list[dict],
     probs_no_collapse: list[np.ndarray],
@@ -85,9 +107,10 @@ def evaluate_conformal_filter(
     top_k: int = 3,
 ) -> dict:
     """
-    Evaluate Top-1, Top-K, and Closed-Loop Screen-Then-Verify with Split Conformal Safety Filter.
+    Evaluate Top-1, Top-K, Raw+Verify, and Conformal Screen-Then-Verify.
     """
     raw_coll, raw_mitig1, raw_mitig, raw_safe = 0, 0, 0, 0
+    raw_ver_coll, raw_ver_mitig = 0, 0
     conf_coll, conf_mitig1, conf_mitig, conf_safe = 0, 0, 0, 0
     ver_coll, ver_mitig, ver_safe = 0, 0, 0
     ver_calls_total = 0
@@ -121,6 +144,18 @@ def evaluate_conformal_filter(
             raw_mitig += 1
         if (y_s[topk] >= 0.5).any():
             raw_safe += 1
+
+        # Raw Top-K + AC Verification (uncalibrated ablation)
+        raw_safe_cands = [idx for idx in topk if y_nc[idx] >= 0.5]
+        if not raw_safe_cands:
+            if g["base_collapsed"]:
+                raw_ver_coll += 1
+        else:
+            best_raw = max(raw_safe_cands, key=lambda idx: (y_s[idx], y_m[idx], y_nc[idx]))
+            if y_nc[best_raw] < 0.5:
+                raw_ver_coll += 1
+            if y_m[best_raw] >= 0.5:
+                raw_ver_mitig += 1
 
         # 2. Split Conformal Filtered Top-1 / Top-K + Screen-Then-Verify
         admitted = [idx for idx in order if p_nc_v[idx] > q_safe]
@@ -158,6 +193,7 @@ def evaluate_conformal_filter(
                 if y_s[best_i] >= 0.5:
                     ver_safe += 1
 
+    fsr_pct, n_unsafe_scen = compute_scenario_false_safe_rate(graphs, probs_no_collapse, q_safe)
     n = max(n_graphs, 1)
     return {
         "n_graphs": n_graphs,
@@ -165,6 +201,8 @@ def evaluate_conformal_filter(
         "raw_top1_mitig_pct": 100.0 * raw_mitig1 / n,
         "raw_topk_mitig_pct": 100.0 * raw_mitig / n,
         "raw_topk_safe_pct": 100.0 * raw_safe / n,
+        "raw_ver_coll_pct": 100.0 * raw_ver_coll / n,
+        "raw_ver_mitig_pct": 100.0 * raw_ver_mitig / n,
         "conf_top1_coll_pct": 100.0 * conf_coll / n,
         "conf_top1_mitig_pct": 100.0 * conf_mitig1 / n,
         "conf_topk_mitig_pct": 100.0 * conf_mitig / n,
@@ -172,6 +210,8 @@ def evaluate_conformal_filter(
         "verified_coll_pct": 100.0 * ver_coll / n,
         "verified_mitig_pct": 100.0 * ver_mitig / n,
         "verified_safe_pct": 100.0 * ver_safe / n,
+        "scenario_fsr_pct": round(fsr_pct, 2),
+        "n_unsafe_scenarios": n_unsafe_scen,
         "avg_verified_calls": ver_calls_total / n,
         "conf_abstain_pct": 100.0 * conf_abstain / n,
         "avg_shortlist_size": conf_admitted_total / n,
